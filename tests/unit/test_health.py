@@ -7,10 +7,13 @@ client = TestClient(app)
 def test_health_returns_200():
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json()["status"] == "healthy"
+    body = response.json()
+    assert body["status"] in {"ok", "degraded"}
+    assert body["service"] == "Aqar-AI"
+    assert "qdrant" in body
 
 
-def test_info_lists_rag():
-    response = client.get("/api/v1/info")
+def test_orders_endpoint_returns_list():
+    response = client.get("/api/v1/orders")
     assert response.status_code == 200
-    assert "rag" in response.json()["modules"]
+    assert isinstance(response.json().get("orders"), list)

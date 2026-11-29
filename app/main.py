@@ -37,4 +37,19 @@ def serve_portal():
 
 @app.get("/health", tags=["Health"])
 def health_check():
-    return {"status": "ok", "service": settings.PROJECT_NAME}
+    qdrant_status = "unknown"
+    try:
+        from app.rag.vector_store import get_qdrant_client
+
+        client = get_qdrant_client()
+        client.get_collections()
+        qdrant_status = "connected"
+    except Exception:
+        qdrant_status = "unavailable"
+
+    return {
+        "status": "ok" if qdrant_status == "connected" else "degraded",
+        "service": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "qdrant": qdrant_status,
+    }
