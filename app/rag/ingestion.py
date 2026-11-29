@@ -39,20 +39,20 @@ def validate_and_normalize(row: pd.Series, idx: int) -> Dict[str, Any]:
     source = detect_source(row)
     
     # 1. Base property identification
-    prop_id = str(row.get("id", row.get("property_id", f"gen_{source[:2]}_{idx}"))).strip()
+    prop_id = str(row.get("listing_id", row.get("id", row.get("property_id", f"gen_{source[:2]}_{idx}")))).strip()
     title = str(row.get("title", row.get("name", "Listing"))).strip()
-    location = str(row.get("location", row.get("address", "Egypt"))).strip()
+    location = str(row.get("location_full", row.get("location", row.get("address", "Egypt")))).strip()
     prop_type = str(row.get("property_type", row.get("type", "Property"))).strip()
 
     # 2. Extract and validate prices
     price = _clean_number(row.get("price", row.get("price_egp", row.get("amount"))))
-    area = _clean_number(row.get("area", row.get("area_sqm", row.get("size"))))
+    area = _clean_number(row.get("area_value", row.get("area", row.get("area_sqm", row.get("size")))))
     bedrooms = _clean_number(row.get("bedrooms", row.get("beds")), as_int=True)
     bathrooms = _clean_number(row.get("bathrooms", row.get("baths")), as_int=True)
     
     # 3. Clean amenities and extra payload attributes
     amenities = str(row.get("amenities", row.get("features", ""))).strip()
-    url = str(row.get("url", row.get("link", ""))).strip()
+    url = str(row.get("detail_url", row.get("url", row.get("link", "")))).strip()
     description = str(row.get("description", row.get("details", ""))).strip()
     payment = str(row.get("payment_method", row.get("payment", ""))).strip()
 
@@ -69,7 +69,10 @@ def validate_and_normalize(row: pd.Series, idx: int) -> Dict[str, Any]:
         "amenities": amenities,
         "url": url,
         "description": description,
-        "source": source
+        "source": source,
+        "source_type": "website" if url.startswith("http") else "csv",
+        "source_file": str(RAW_CSV_PATH),
+        "row_index": idx,
     }
 
 def format_prompt_block(meta: Dict[str, Any]) -> str:
@@ -131,6 +134,9 @@ def ingest_all_sources(csv_path: Path = RAW_CSV_PATH, output_path: Path = PROCES
 
     print(f"[Data Processing & Validation] Filtered & validated {len(raw_docs)} unique items.")
     return raw_docs
+
+
+ingest_csv_to_json = ingest_all_sources
 
 if __name__ == "__main__":
     ingest_all_sources(limit=1000)

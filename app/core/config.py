@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     QDRANT_URL: str | None = None
     QDRANT_LOCAL_PATH: str = "./qdrant_storage"
     QDRANT_COLLECTION: str = "egypt_real_estate"
-    EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
+    EMBEDDING_MODEL: str = "intfloat/multilingual-e5-small"
     EMBEDDING_DEVICE: str = "cpu"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
