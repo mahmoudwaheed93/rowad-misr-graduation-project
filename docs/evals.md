@@ -32,7 +32,7 @@ Each line in [`evals/dataset.jsonl`](../evals/dataset.jsonl) provides a natural-
 
 ## 2. Evaluation Runner (`evals/run.py`) & Metrics
 
-`evaluate_dataset()` executes `retrieve_properties(query, k=k)` across all entries in [`evals/dataset.jsonl`](../evals/dataset.jsonl) and writes a timestamped JSON report into [`evals/results/`](../evals/results/).
+`evaluate_dataset()` executes `retrieve_properties(query, k=k)` across all entries in [`evals/dataset.jsonl`](../evals/dataset.jsonl) and writes a timestamped JSON report into `evals/results/` (gitignored runtime output).
 
 ### Constraint Matching Rules (`matches_expect`)
 A retrieved listing satisfies `expect` if and only if **every** non-null constraint matches:
@@ -70,13 +70,13 @@ To compare retrieval modes, toggle settings via environment variables before run
 
 ## 3. Baseline Status & Mode Comparison Template
 
-> **Honesty Note:** The repository currently does **not** ship a pre-populated Qdrant vector index (`data/raw/*` and `qdrant_storage/` are excluded from Git). Checked-in baseline reports [`evals/results/20261202T084010Z.json`](../evals/results/20261202T084010Z.json) (`--dry-run`) and [`evals/results/20261202T084045Z.json`](../evals/results/20261202T084045Z.json) (`index_empty: true`) validate the 45-query runner cleanly with `errors: 0`.  
+> **Honesty Note:** The repository currently does **not** ship a pre-populated Qdrant vector index (`data/raw/*`, `qdrant_storage/`, and `evals/results/` are excluded from Git). Baseline verification runs (`--dry-run` and `index_empty: true`) validate the 45-query runner cleanly with `errors: 0`.  
 > Live vector retrieval numbers **must be recorded after downloading and indexing** `waddahali/real-estate-listings` via [`backend/scripts/bootstrap.py`](../backend/scripts/bootstrap.py).
 
 | Configuration | `queries` | `k` | `constraint_precision_at_k` | `empty_rate` | `avg_latency_ms` | Report File / Status |
 |---|---|---|---|---|---|---|
-| **Dry-Run (`--dry-run`)** | 45 | 6 | `0.0` | `1.0` | `0.0` | [`evals/results/20261202T084010Z.json`](../evals/results/20261202T084010Z.json) (`errors: 0`) |
-| **Unindexed Qdrant (`index_empty: true`)** | 45 | 6 | `0.0` | `1.0` | `0.0` | [`evals/results/20261202T084045Z.json`](../evals/results/20261202T084045Z.json) (`errors: 0`) |
+| **Dry-Run (`--dry-run`)** | 45 | 6 | `0.0` | `1.0` | `0.0` | Verified (`errors: 0`, written locally to `evals/results/`) |
+| **Unindexed Qdrant (`index_empty: true`)** | 45 | 6 | `0.0` | `1.0` | `0.0` | Verified (`errors: 0`, written locally to `evals/results/`) |
 | **Dense Only (`E5-small`, no sparse)** | 45 | 6 | *TBD after indexing* | *TBD* | *TBD* | Run after `bootstrap.py` |
 | **Hybrid (`E5-small` + `Qdrant/bm25`, `RERANK_ENABLED=false`)** | 45 | 6 | *TBD after indexing* | *TBD* | *TBD* | Run after `bootstrap.py` |
 | **Hybrid + CrossEncoder (`RERANK_ENABLED=true`)** | 45 | 6 | *TBD after indexing* | *TBD* | *TBD* | Run after `bootstrap.py` |

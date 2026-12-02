@@ -147,7 +147,7 @@ aqar-ai/
 ├── evals/
 │   ├── dataset.jsonl                      # 45 bilingual Arabic/English evaluation queries
 │   ├── run.py                             # Retrieval constraint precision & latency evaluator
-│   └── results/                           # Timestamped JSON evaluation reports
+│   └── results/                           # Generated JSON eval reports (gitignored)
 └── frontend/
     ├── Dockerfile                         # Node 20 builder -> Nginx 1.27 Alpine SPA image
     ├── index.html                         # RTL Arabic shell & Google Fonts
@@ -385,7 +385,7 @@ python evals/run.py --dry-run
 python evals/run.py --k 6
 ```
 
-Results are written to timestamped JSON reports under [`evals/results/`](evals/results/). See [`docs/evals.md`](docs/evals.md) for metric definitions and evaluation instructions.
+Results are written to timestamped JSON reports under `evals/results/` (gitignored). See [`docs/evals.md`](docs/evals.md) for metric definitions and evaluation instructions.
 
 ---
 

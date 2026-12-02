@@ -2,9 +2,12 @@ __pycache__/
 *.py[cod]
 .venv/
 .env
+.env.local
+.env.*.local
 .pytest_cache/
 .ruff_cache/
 .coverage
+htmlcov/
 *.log
 .vscode/
 .DS_Store
@@ -18,6 +21,7 @@ data/orders/*
 qdrant_storage/
 backend/data/
 deploy/backups/
+evals/results/
 
 # Frontend build artifacts
 node_modules/
