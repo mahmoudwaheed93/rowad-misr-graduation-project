@@ -1,300 +1,400 @@
-<<<<<<< HEAD
 # Aqar-AI (عقار ذكي)
 
-Egyptian Real Estate RAG & Agentic AI Copilot built with **FastAPI**, **LangGraph**, **Qdrant**, and **HuggingFace Multilingual Embeddings** (`intfloat/multilingual-e5-small`).
+**Egyptian Real Estate RAG, Market Valuation & Agentic AI Copilot** — *Digital Egypt Pioneers Initiative (DEPI) Graduation Project*
 
-=======
-<<<<<<< HEAD
-# 🏡 Aqar-AI (عقار ذكي) — Egyptian Real Estate RAG & Agentic Portal
-
-**Aqar-AI** is an end-to-end AI-powered real estate search, comparison, and reservation platform tailored for the Egyptian property market. It combines semantic vector retrieval (**Qdrant**), multi-source portal integration (**CSV Dataset**, **Property Finder Egypt**, **Nawy**, and **Aqarmap Egypt**), and autonomous agent orchestration (**LangGraph** + **LangChain**) behind a **FastAPI** backend and a **2-branch interactive dark-mode web dashboard**.
+Aqar-AI (`عقار ذكي`) is a full-stack bilingual (Arabic & English) Egyptian real estate discovery, market valuation, and conversational advisory platform. It pairs a **Hybrid Vector + BM25 RAG v2 pipeline** (Qdrant + `intfloat/multilingual-e5-small` + optional multilingual CrossEncoder reranking) with a **Multi-Node LangGraph Agent** guarded by input/output safety checks, backed by **FastAPI**, **PostgreSQL**, **Redis**, and a **React 19 + TypeScript Calm Warm Limestone Arabic RTL** web interface.
 
 ---
-=======
-# Aqar-AI (عقار ذكي)
 
-Egyptian Real Estate RAG & Agentic AI Copilot built with **FastAPI**, **LangGraph**, **Qdrant**, and **HuggingFace Multilingual Embeddings** (`intfloat/multilingual-e5-small`).
+## Documentation Index
 
->>>>>>> 8a9a3f0
+| Document | Scope |
+|---|---|
+| [Architecture & Agent Design](docs/architecture.md) | Infrastructure topology, LangGraph `StateGraph` (`guardrail_input` → `agent_model` ↔ `tools` → `guardrail_output`), memory checkpointer hierarchy, Redis caching & rate limiting, security & observability |
+| [Data Engineering Pipeline](docs/data.md) | Kaggle dataset (`waddahali/real-estate-listings`), bilingual Arabic/English normalization, `parse_budget`, 23 Egyptian district alias groups, rejection filters, deterministic UUID5 indexing, CLI scripts |
+| [API & SSE Contract (`v1`)](docs/api-contract.md) | Canonical Pydantic schemas (`backend/app/schemas/contract.py`), `/health`, `/ready`, `/api/v1/*` endpoints, and Server-Sent Events `ChatEvent` streaming protocol |
+| [Evaluation Framework](docs/evals.md) | 45 bilingual benchmark queries (`evals/dataset.jsonl`), `evals/run.py` runner, constraint precision metrics, and benchmark template |
+| [Limitations & Roadmap](docs/limitations.md) | Honest technical trade-offs (external dataset download, CPU CrossEncoder latency, indicative installment math, lead logging vs. binding booking) & future milestones |
+| [Graduation Defense Guide](docs/defense-guide.md) | DEPI presentation flow, live demo script, system talking points, and anticipated examiner Q&A |
+| [Canonical SQL Schema](docs/db-schema.sql) | PostgreSQL DDL mirror of SQLAlchemy ORM models and Alembic migration `0001_init_tables` |
+
+---
+
 ## Key Features
 
-- **2-Branch Interactive UI** ([`ui/index.html`](ui/index.html)):
-  - **Explore Properties**: Search & filter by keyword (Arabic/English), max price, bedrooms, and resource origin (`All`, `CSV File`, `Property Finder`, `Nawy`, `Aqarmap`). Select 2+ cards to compare side-by-side or click any photo/button to inspect, calculate installments, or reserve.
-  - **Chat Assistant (LangGraph)**: Streams agent reasoning via SSE (`/api/v1/chat/stream`), supports Arabic/English (`dir="auto"` + LTR/RTL toggle), compares properties, calculates installments, and syncs retrieved listings to the property grid.
-- **Multi-Source Retrieval (Up to 9 per Source)** ([`app/tools/property_tools.py`](app/tools/property_tools.py)):
-  - **CSV Dataset (Qdrant)**: Semantic + metadata-filtered search returning `source_type="csv"`, `source_file`, `chunk_id`, and `chunk_text`.
-  - **Property Finder**: Enriched with exact `detail_url` links from the dataset.
-  - **Nawy**: Live extraction from `nawy.com` (`__NEXT_DATA__`) with exact `shareLink` listing URLs.
-  - **Aqarmap**: Live extraction from `aqarmap.com.eg` with exact `/en/listing/...` URLs.
-- **Resource-Aware Reservations & Orders**:
-  - Website reservations return and store the **exact listing URL** (never generic `/search?q=` links).
-  - CSV dataset reservations return and store the **exact file path, chunk ID, and file chunk text** in `data/orders/purchase_orders.json` (viewable via `GET /api/v1/orders` and the **Reservations** modal).
-- **Property Comparison Tool** (`compare_properties`):
-  - Side-by-side Markdown comparison of Price (EGP), Area (m²), Price/m², Bedrooms/Bathrooms, 10% Down Payment, 8-Year Monthly Installment, and Resource Origin.
-- **Multilingual Embeddings & Chunking** ([`app/rag/embeddings.py`](app/rag/embeddings.py), [`app/rag/chunking.py`](app/rag/chunking.py)):
-  - Uses `intfloat/multilingual-e5-small` (384-dim) for Arabic and English semantic search with Arabic/English-aware text splitting and chunk metadata tracking.
+- **Hybrid Bilingual Arabic/English RAG v2 ([`backend/app/rag/`](backend/app/rag/)):**
+  - Combines **dense multilingual embeddings** (`intfloat/multilingual-e5-small`, 384-dim cosine similarity with `passage:` / `query:` prefixes) and **Qdrant BM25 sparse vectors** (`FastEmbedSparse("Qdrant/bm25")`) in a single hybrid Qdrant collection (`egypt_real_estate`), with clean fallback to dense-only retrieval if sparse weights are unavailable offline.
+  - Bilingual text normalization (`normalize_text`), budget extraction (`parse_budget` supporting Arabic-Indic numerals `٠-٩`, Eastern Arabic digits `۰-۹`, `مليون`/`million`/`m`, and `ألف`/`k`), and **23 Egyptian district alias groups** (`expand_location_aliases`) so Arabic and English queries hit identical listings.
+  - Strict Qdrant payload filtering (`price`, `bedrooms`, `area_sqm`, `location`, `property_type`, `sources`), `property_id` deduplication, and optional multilingual CrossEncoder reranking (`cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` when `RERANK_ENABLED=true`).
 
-## Project Structure
+- **Multi-Node LangGraph Agent with 5 Grounded Tools & Guardrails ([`backend/app/agent/`](backend/app/agent/)):**
+  - `StateGraph(AgentState)` flow: `START` → `guardrail_input` → (`END` if blocked | `agent_model` ↔ `tools`) → `guardrail_output` → `END`.
+  - **Input Guardrail:** Blocks prompt injection (English & Arabic), XSS/HTML payloads, null bytes, and excessive control/bidi override characters (`validate_user_input`), while classifying turn intent (`register_interest`, `compare`, `price_stats`, `installment`, `search`, `general`).
+  - **5 Grounded Tools:** `search_properties`, `compare_properties`, `get_price_stats`, `register_interest`, and `calculate_installment`. Untrusted text from listings is sanitized (`sanitize_untrusted_text`) before entering tool payloads.
+  - **Output Guardrail:** Strips unverified or disallowed URLs (including `javascript:`, `data:`, and fabricated `/search?q=` links) and appends a bilingual disclaimer if any false booking confirmation appears without `register_interest`.
+  - **Deterministic Fallback:** When `LLM_API_KEY` is unconfigured or the upstream LLM fails before streaming tokens, `_deterministic_fallback` answers strictly via the real backend tools rather than hallucinating.
 
-```text
-aqar-ai/
-├── app/
-│   ├── main.py                    # FastAPI entrypoint, UI serving, /health check
-│   ├── api/routes.py              # /api/v1/search, /rag, /chat, /chat/stream, /orders
-│   ├── agents/real_estate_agent.py# LangGraph ReAct agent, streaming, & fallback handlers
-│   ├── core/config.py             # Pydantic settings (.env)
-│   ├── memory/session_memory.py   # SQLite checkpointer (with MemorySaver fallback)
-│   ├── rag/
-│   │   ├── chunking.py            # chunk_text & load_property_documents
-│   │   ├── embeddings.py          # intfloat/multilingual-e5-small loader
-│   │   ├── generation.py          # LLM & grounded RAG chain
-│   │   ├── indexing.py            # Qdrant batch indexer
-│   │   ├── ingestion.py           # CSV normalization & detail_url extraction
-│   │   ├── retrieval.py           # Qdrant filter builder, deduplication & scoring
-│   │   └── vector_store.py        # Qdrant client & collection management
-│   ├── schemas/property.py        # Request/response Pydantic models
-│   └── tools/property_tools.py    # Multi-source search, compare, mortgage, & order tools
-├── ui/index.html                  # 2-branch Tailwind + Marked.js dashboard
-├── evals/rag_eval.py              # Offline filter, bilingual & mortgage evaluations
-├── tests/unit/                    # Unit tests
-├── Dockerfile                     # Non-root production container with /health check
-├── docker-compose.yml             # Qdrant + Aqar-AI services
-└── requirements.txt
-```
+- **PostgreSQL + Redis + Qdrant Persistence & Production Stack:**
+  - **PostgreSQL + Alembic (`backend/alembic/versions/0001_init_tables.py`):** Stores `users` (Argon2id password hashes), `chat_sessions`, `chat_messages` (with JSONB `properties_json` & `tool_calls_json`), `favorites`, and `interests` (replacing legacy JSON orders).
+  - **LangGraph Memory Hierarchy:** `PostgresSaver` → `SqliteSaver` (`./data/agent_memory.db` with WAL mode) → `MemorySaver`.
+  - **Redis (`backend/app/core/redis_client.py`):** Caches `/api/v1/search` (`search:v1:<sha256>`) and `/api/v1/stats` (`stats:market:v1`) and enforces auth/chat rate limits with thread-safe in-memory sliding-window fallback if Redis is offline.
+  - **Containerized Reverse-Proxy Stack ([`deploy/`](deploy/docker-compose.yml)):** 6-service Docker Compose (`postgres`, `redis`, `qdrant`, `api`, `frontend`, `caddy`) with unbuffered SSE routing (`flush_interval -1` in [`deploy/Caddyfile`](deploy/Caddyfile)), backup script ([`deploy/backup.sh`](deploy/backup.sh)), and optional **Langfuse** telemetry.
 
-## Quick Start (Local)
-
-1. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. **Configure `.env`**:
-   ```env
-   LLM_BASE_URL=https://openrouter.ai/api/v1
-   LLM_API_KEY=your_api_key_here
-   LLM_MODEL=meta-llama/llama-3.3-70b-instruct
-   EMBEDDING_MODEL=intfloat/multilingual-e5-small
-   QDRANT_LOCAL_PATH=./qdrant_storage
-   QDRANT_COLLECTION=egypt_real_estate
-   ```
-
-3. **(Optional) Index / Re-index dataset into Qdrant**:
-   ```bash
-   python -m app.rag.indexing
-   ```
-
-4. **Run the server**:
-   ```bash
-   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-   ```
-   Open [http://localhost:8000](http://localhost:8000) for the UI or [http://localhost:8000/docs](http://localhost:8000/docs) for Swagger docs.
-
-## Docker Compose
-<<<<<<< HEAD
-
-```bash
-docker compose up --build
-```
-This starts `qdrant` (port `6333`) and `aqar-ai` (port `8000`) with persistent storage and healthchecks.
-
-## API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | Service & Qdrant connectivity status |
-| `POST` | `/api/v1/search` | Multi-source property search (up to `k=9` per source) |
-| `POST` | `/api/v1/rag` | Stateless RAG query over Qdrant |
-| `POST` | `/api/v1/chat` | LangGraph agent chat returning `answer`, `properties`, and `steps` |
-| `POST` | `/api/v1/chat/stream` | SSE streaming LangGraph chat |
-| `GET` | `/api/v1/orders` | List saved property reservations |
-
-## Verification & Evals
-
-```bash
-python -m compileall app evals
-python evals/rag_eval.py
-pytest tests/unit -v
-```
-=======
->>>>>>> 93352bd (Update app and docs after VS Code edits)
-
-## ✨ Key Features
-
-- **Multi-Source Retrieval (Up to 9 per Source):**
-  - **CSV Dataset (Qdrant):** Semantic + metadata-filtered search returning `source_type="csv"`, `source_file`, `chunk_id`, and `chunk_text`.
-  - **Property Finder:** Enriched with exact `detail_url` links from the dataset.
-  - **Nawy:** Live extraction from `nawy.com` (`__NEXT_DATA__`) with exact `shareLink` listing URLs, payment plans, and unit specs.
-  - **Aqarmap:** Live extraction from `aqarmap.com.eg` with exact `/en/listing/...` URLs.
-- **Multilingual Embeddings & Arabic/English Chunking:**
-  - Encodes property documents into 384-dimensional dense embeddings using **`intfloat/multilingual-e5-small`** for both Arabic and English queries.
-  - Supports Arabic/English-aware text splitting (`chunk_text` & `load_property_documents`) with chunk metadata tracking (`chunk_id`, `chunk_index`, `total_chunks`, `source_type`).
-- **Stateful LangGraph AI Advisor (Streaming & Thread-Safe):**
-  - Supports bilingual conversations (Arabic & English) with persistent SQLite checkpointer (`SqliteSaver` with `MemorySaver` fallback), SSE streaming (`/api/v1/chat/stream`), and autonomous tool-calling:
-    - `search_egypt_properties`: Queries Qdrant CSV + live websites (up to 9 per source, with optional `sources` filtering).
-    - `compare_properties`: Generates a side-by-side Markdown comparison table (Price, Area, Price/m², Beds/Baths, 10% Down Payment, 8-Yr Monthly Installment, and Resource Origin).
-    - `calculate_mortgage_installment`: Computes down payments and monthly/quarterly installments in EGP.
-    - `submit_property_purchase_order`: Saves reservations to `data/orders/purchase_orders.json` and returns the **exact listing URL** (for website listings) or the **exact CSV file chunk** (`source_file`, `chunk_id`, `chunk_text`) for CSV records.
-- **Interactive 2-Branch Dark Dashboard (`ui/index.html`):**
-  - **Branch 1 — Explore Properties:** Resource filter tabs (`All`, `CSV File`, `Property Finder`, `Nawy`, `Aqarmap`), multi-card `+ Compare` selection, interactive photo/chunk inspector modal, and 1-click reservation.
-  - **Branch 2 — Chat Assistant:** Bilingual (LTR/RTL) streaming LangGraph assistant with Markdown tables, quick prompts, and automatic grid syncing, plus a **Reservations** modal (`/api/v1/orders`).
-- **Production & CI/CD Ready:**
-  - Non-root `Dockerfile` with `/health` check, `docker-compose.yml` (`qdrant` + `aqar-ai`), GitHub Actions CI (`.github/workflows/ci.yml`), unit tests (`tests/unit/`), and offline evaluations (`evals/rag_eval.py`).
+- **Calm Warm Limestone Arabic RTL UI ([`frontend/`](frontend/)):**
+  - Built with **React 19**, **TypeScript**, **Vite 6**, **Tailwind CSS v4**, **TanStack React Query**, **Zustand**, and **Lucide React**.
+  - Editorial architectural palette (`#F7F5F0` Warm Limestone canvas, `#143F3B` Deep Pine, `#B46440` Terracotta) with RTL-first typography (`Cairo` & `IBM Plex Sans Arabic`).
+  - 7 client routes: Search (`/`), Streaming AI Advisor (`/chat`), Property Details (`/properties/:id`), Side-by-Side Compare (`/compare`), Favorites (`/favorites`), Fair-Value Market Evaluator & Installment Planner (`/evaluate`), and Auth & Buyer Interests Portal (`/auth`).
 
 ---
 
-## 🏗️ System Architecture
-
-```text
-[ CSV Dataset (Qdrant) | Property Finder | Nawy | Aqarmap ]
-                             │
-                             ▼
-            1. Ingestion & Arabic/English Chunking
-         (Normalize EGP • detail_url • chunk_id • Validate)
-                             │
-                             ▼
-            2. Multilingual Embeddings + Qdrant Vector DB
-        (intfloat/multilingual-e5-small 384-dim + Metadata Filters)
-                             │
-                             ▼
-            3. LangGraph ReAct Agent (Streaming SSE)
-       (Search 9/Source • Compare • Installments • Reserve)
-                             │
-                             ▼
-            4. FastAPI Backend + 2-Branch Web Portal UI
-```
-
----
-
-## 📂 Project Structure
+## Project Directory Tree
 
 ```text
 aqar-ai/
-├── app/
-│   ├── agents/
-│   │   └── real_estate_agent.py   # LangGraph ReAct agent, SSE streaming & fallbacks
-│   ├── api/
-│   │   └── routes.py              # /search, /rag, /chat, /chat/stream, /orders
-│   ├── core/
-│   │   └── config.py              # Pydantic settings & environment configuration
-│   ├── memory/
-│   │   └── session_memory.py      # SQLite / MemorySaver conversation checkpointer
-│   ├── rag/
-│   │   ├── ingestion.py           # CSV cleaning, detail_url & JSON serialization
-│   │   ├── chunking.py            # chunk_text & Arabic/English document chunking
-│   │   ├── embeddings.py          # intfloat/multilingual-e5-small loader
-│   │   ├── vector_store.py        # Qdrant client & collection management
-│   │   ├── indexing.py            # Batch vector upsert pipeline
-│   │   ├── retrieval.py           # Similarity search + score dedup + metadata filters
-│   │   └── generation.py          # LCEL RAG prompt & LLM chain
-│   ├── schemas/
-│   │   └── property.py            # Pydantic request/response models
-│   ├── tools/
-│   │   └── property_tools.py      # Multi-source search, compare, mortgage & orders
-│   └── main.py                    # FastAPI entrypoint, /health check & UI server
+├── .github/
+│   ├── pull_request_template.md
+│   └── workflows/
+│       └── ci.yml                         # GitHub Actions CI (backend, frontend, compose-check)
+├── .gitignore
+├── .pre-commit-config.yaml                # Pre-commit hooks (hygiene + ruff + ruff-format)
+├── Makefile                               # Developer shortcuts (up, down, test, lint, index, eval)
+├── README.md                              # Project overview & quickstart
+├── backend/
+│   ├── Dockerfile                         # Non-root FastAPI + Alembic production image
+│   ├── pyproject.toml                     # Pytest & Ruff configuration
+│   ├── requirements.txt                   # Core Python runtime dependencies
+│   ├── requirements-dev.txt               # Dev/test dependencies (pytest, pytest-cov, ruff)
+│   ├── alembic.ini                        # Alembic migration config
+│   ├── alembic/
+│   │   ├── env.py
+│   │   ├── script.py.mako
+│   │   └── versions/
+│   │       └── 0001_init_tables.py        # users, chat_sessions, chat_messages, favorites, interests
+│   ├── app/
+│   │   ├── main.py                        # FastAPI app, CORS, request logging, SPA static mount
+│   │   ├── agent/
+│   │   │   ├── graph.py                   # LangGraph StateGraph & ChatOpenAI binding
+│   │   │   ├── guardrails.py              # Bilingual injection/XSS filter, intent, URL/booking grounding
+│   │   │   ├── memory.py                  # PostgresSaver -> SqliteSaver -> MemorySaver + PG turn persistence
+│   │   │   ├── observability.py           # Optional Langfuse callback + JSON agent telemetry
+│   │   │   ├── prompts.py                 # Grounded system prompt & per-intent guidance
+│   │   │   ├── service.py                 # run_chat, stream_chat SSE generator & deterministic fallback
+│   │   │   ├── state.py                   # AgentState, turn message slicing & history trimming
+│   │   │   └── tools.py                   # 5 grounded LangChain tools
+│   │   ├── api/v1/
+│   │   │   ├── auth.py                    # /auth/register, /auth/login, /auth/me
+│   │   │   ├── chat.py                    # /chat, /chat/stream, /sessions (+ /chat/sessions aliases)
+│   │   │   ├── favorites.py               # /favorites CRUD
+│   │   │   ├── health.py                  # /health & /ready probes
+│   │   │   ├── interest.py                # /interests (+ /interest alias) CRUD
+│   │   │   ├── search.py                  # /search & /properties/{property_id}
+│   │   │   └── stats.py                   # /stats, /stats/price, /stats/evaluate
+│   │   ├── core/
+│   │   │   ├── config.py                  # Pydantic Settings (.env)
+│   │   │   ├── deps.py                    # get_current_user & get_optional_user JWT deps
+│   │   │   ├── logging.py                 # Structured JSON formatter
+│   │   │   ├── redis_client.py            # Redis JSON cache & rate limiter with memory fallback
+│   │   │   └── security.py                # Argon2id hashing & HS256 JWT helpers
+│   │   ├── db/
+│   │   │   ├── models.py                  # SQLAlchemy 2.0 ORM models
+│   │   │   └── session.py                 # Engine, SessionLocal & DB health check
+│   │   ├── rag/
+│   │   │   ├── chunking.py                # Arabic/English RecursiveCharacterTextSplitter & Document builder
+│   │   │   ├── embeddings.py              # E5Embeddings ('passage:' / 'query:') & HF loader
+│   │   │   ├── indexing.py                # Deterministic UUID5 batch upsert CLI into Qdrant
+│   │   │   ├── ingestion.py               # CSV normalization, rejection filters & dedup
+│   │   │   ├── normalize.py               # Arabic/English text normalization, parse_budget & 23 district groups
+│   │   │   ├── rerank.py                  # Multilingual CrossEncoder reranker
+│   │   │   ├── retrieval.py               # Hybrid search, Qdrant filters, stats & fair-value evaluation
+│   │   │   └── vector_store.py            # QdrantClient, hybrid dense+sparse collection & payload indexes
+│   │   ├── schemas/
+│   │   │   └── contract.py                # Canonical API & SSE Pydantic v2 contracts
+│   │   └── services/
+│   │       └── interest.py                # Buyer phone/name validation & interest persistence
+│   ├── scripts/
+│   │   ├── bootstrap.py                   # End-to-end download -> ingest -> Qdrant index CLI
+│   │   ├── download_data.py               # Kaggle / URL / local CSV staging CLI
+│   │   └── inspect_dataset.py             # Raw CSV & processed JSON inspection CLI
+│   └── tests/
+│       ├── conftest.py
+│       ├── integration/
+│       │   └── test_auth_and_db.py
+│       └── unit/
+│           ├── test_agent.py
+│           ├── test_api_auth_and_security.py
+│           ├── test_api_interest_favorites_chat.py
+│           ├── test_api_search_stats.py
+│           ├── test_ingestion.py
+│           ├── test_normalize.py
+│           └── test_rag.py
 ├── data/
-│   ├── processed/
-│   │   └── property_documents.json
-│   └── orders/
-│       └── purchase_orders.json   # Saved buyer reservation records
+│   ├── raw/.gitkeep
+│   └── processed/.gitkeep
+├── deploy/
+│   ├── .env.example                       # Docker Compose environment template
+│   ├── Caddyfile                          # Reverse proxy (SSE flush_interval -1, security headers)
+│   ├── backup.sh                          # PostgreSQL dump + Qdrant snapshot backup script
+│   └── docker-compose.yml                 # 6-service production Compose stack
+├── docs/
+│   ├── api-contract.md
+│   ├── architecture.md
+│   ├── data.md
+│   ├── db-schema.sql
+│   ├── defense-guide.md
+│   ├── evals.md
+│   ├── limitations.md
+│   └── legacy-ui/index.html               # Legacy pre-React single-file prototype
 ├── evals/
-│   └── rag_eval.py                # Offline filter, bilingual & mortgage evals
-├── tests/unit/                    # Unit tests
-├── ui/
-│   └── index.html                 # 2-Branch Dark Dashboard & Chatbot UI
-├── .github/workflows/ci.yml       # GitHub Actions CI pipeline
-├── Dockerfile                     # Non-root production container
-├── docker-compose.yml             # Qdrant + Aqar-AI services
-├── requirements.txt
-└── README.md
+│   ├── dataset.jsonl                      # 45 bilingual Arabic/English evaluation queries
+│   ├── run.py                             # Retrieval constraint precision & latency evaluator
+│   └── results/                           # Timestamped JSON evaluation reports
+└── frontend/
+    ├── Dockerfile                         # Node 20 builder -> Nginx 1.27 Alpine SPA image
+    ├── index.html                         # RTL Arabic shell & Google Fonts
+    ├── nginx.conf                         # SPA routing & /nginx-health
+    ├── package.json
+    ├── vite.config.ts                     # Dev proxy (/api, /health, /ready -> 127.0.0.1:8000) & Vitest config
+    └── src/
+        ├── App.tsx                        # React Router v7 route definitions
+        ├── index.css                      # Warm Limestone theme tokens & Markdown prose styles
+        ├── types.ts                       # TypeScript mirrors of backend schemas
+        ├── api/client.ts                  # Typed fetch + SSE streaming client
+        ├── store/useAppStore.ts           # Zustand persisted auth, favorites IDs & compare items
+        ├── lib/format.ts                  # EGP, date & safe URL formatters
+        ├── components/                    # CompareBar, Layout, MarkdownText, PropertyCard, PropertyModal
+        └── pages/                         # SearchPage, ChatPage, PropertyDetailsPage, ComparePage, FavoritesPage, EvaluationPage, AuthPage
 ```
 
 ---
 
-## 🚀 Getting Started
+## Quickstart
 
-### 1. Clone & Set Up Virtual Environment
-```powershell
-git clone https://github.com/mahmoudwaheed93/rowad-misr-graduation-project.git
-cd rowad-misr-graduation-project
+### Prerequisites
+
+- **Python** `>= 3.11` and **Node.js** `>= 20` (for local development)
+- **Docker & Docker Compose v2** (for the containerized production stack)
+- **PostgreSQL 16**, **Redis 7** (optional in dev — falls back gracefully to in-memory rate limiting), and **Qdrant** (embedded `./qdrant_storage` locally or `qdrant/qdrant:v1.12.4` via Compose)
+
+---
+
+### Option 1: Docker Compose Stack (Recommended)
+
+The production stack is defined in [`deploy/docker-compose.yml`](deploy/docker-compose.yml) with an environment template in [`deploy/.env.example`](deploy/.env.example).
+
+1. **Configure environment variables:**
+   ```bash
+   cp deploy/.env.example deploy/.env
+   # Edit deploy/.env to set POSTGRES_PASSWORD, JWT_SECRET, LLM_API_KEY, and DOMAIN (:80 for local HTTP)
+   ```
+
+2. **Start all 6 services (`postgres`, `redis`, `qdrant`, `api`, `frontend`, `caddy`):**
+   ```bash
+   docker compose -f deploy/docker-compose.yml up -d --build
+   # Or using the root Makefile shortcut:
+   make up
+   ```
+
+3. **Bootstrap the property index inside the `api` container:**
+   ```bash
+   docker compose -f deploy/docker-compose.yml exec api python scripts/bootstrap.py --dataset waddahali/real-estate-listings
+   # Or if data/raw/properties.csv is already staged locally:
+   docker compose -f deploy/docker-compose.yml exec api python scripts/bootstrap.py --skip-download
+   ```
+
+4. **Verify & Access:**
+   - Web UI & Reverse Proxy (Caddy): `http://localhost`
+   - Health Check: `http://localhost/health`
+   - Index Readiness: `http://localhost/ready`
+   - View logs / stop stack: `make logs` / `make down`
+   - Back up PostgreSQL & Qdrant snapshot: `bash deploy/backup.sh`
+
+---
+
+### Option 2: Local Development Setup
+
+#### 1. Backend Setup & Database Migrations
+
+```bash
+cd backend
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+# Linux / macOS:
+source .venv/bin/activate
+# Windows PowerShell:
+# .\.venv\Scripts\Activate.ps1
+
+pip install -r requirements-dev.txt
 ```
 
-### 2. Configure Environment Variables (`.env`)
+Create `backend/.env` (loaded automatically by [`backend/app/core/config.py`](backend/app/core/config.py)):
+
 ```env
 PROJECT_NAME=Aqar-AI
-VERSION=0.1.0
+VERSION=1.0.0
+ENV=dev
+LOG_LEVEL=INFO
+ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000
 
-# LLM Provider (OpenRouter / Groq / OpenAI / Local llama-server)
+# PostgreSQL & Redis
+DATABASE_URL=postgresql+psycopg://aqar:aqar@localhost:5432/aqar
+REDIS_URL=redis://localhost:6379/0
+
+# Qdrant & Embeddings (leave QDRANT_URL unset to use local ./qdrant_storage)
+# QDRANT_URL=http://localhost:6333
+QDRANT_LOCAL_PATH=./qdrant_storage
+QDRANT_COLLECTION=egypt_real_estate
+EMBEDDING_MODEL=intfloat/multilingual-e5-small
+EMBEDDING_DIM=384
+EMBEDDING_DEVICE=cpu
+RERANK_ENABLED=false
+
+# LLM Provider (OpenAI-compatible endpoint; deterministic fallback runs if blank)
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_API_KEY=your_api_key_here
 LLM_MODEL=meta-llama/llama-3.3-70b-instruct
 
-# Qdrant Vector Store
-QDRANT_LOCAL_PATH=./qdrant_storage
-QDRANT_COLLECTION=egypt_real_estate
+# Security
+JWT_SECRET=change-this-to-a-long-random-secret
+JWT_EXPIRE_MIN=1440
 
-# Embeddings
-EMBEDDING_MODEL=intfloat/multilingual-e5-small
-EMBEDDING_DEVICE=cpu
+# Optional Langfuse Observability
+# LANGFUSE_PUBLIC_KEY=
+# LANGFUSE_SECRET_KEY=
+# LANGFUSE_HOST=https://cloud.langfuse.com
 ```
 
-### 3. Build / Re-index Qdrant Index (Optional)
-```powershell
-python -m app.rag.indexing
-```
-
-### 4. Start the FastAPI Server & Web Portal
-```powershell
-python -m uvicorn app.main:app --reload --port 8000
-```
-- **Web Portal & AI Chatbot:** [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
-- **Interactive Swagger API Docs:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-
-### 5. Run with Docker Compose
-```bash
-docker compose up --build
-```
-This starts `qdrant` (port `6333`) and `aqar-ai` (port `8000`) with persistent storage and healthchecks.
-
-<<<<<<< HEAD
-### 6. Run Tests & Evaluations
-```powershell
-=======
-## API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | Service & Qdrant connectivity status |
-| `POST` | `/api/v1/search` | Multi-source property search (up to `k=9` per source) |
-| `POST` | `/api/v1/rag` | Stateless RAG query over Qdrant |
-| `POST` | `/api/v1/chat` | LangGraph agent chat returning `answer`, `properties`, and `steps` |
-| `POST` | `/api/v1/chat/stream` | SSE streaming LangGraph chat |
-| `GET` | `/api/v1/orders` | List saved property reservations |
-
-## Verification & Evals
+Run Alembic database migrations and bootstrap the dataset (see [Data Pipeline Guide](docs/data.md)):
 
 ```bash
->>>>>>> 93352bd (Update app and docs after VS Code edits)
-python -m compileall app evals
-python evals/rag_eval.py
-pytest tests/unit -v
+cd backend
+alembic upgrade head
+
+# Option A: Bootstrap from Kaggle (requires Kaggle credentials)
+python scripts/bootstrap.py --dataset waddahali/real-estate-listings
+
+# Option B: Bootstrap from a local CSV file
+python scripts/bootstrap.py --source-csv ../data/raw/properties.csv
 ```
-<<<<<<< HEAD
+
+Start the FastAPI backend:
+
+```bash
+cd backend
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+- Swagger UI: `http://localhost:8000/docs`
+- Health check: `http://localhost:8000/health`
+- Index readiness: `http://localhost:8000/ready`
+
+#### 2. Frontend Setup
+
+In a separate terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173`. During development, [`frontend/vite.config.ts`](frontend/vite.config.ts) proxies `/api`, `/health`, and `/ready` to `http://127.0.0.1:8000`.
+
+> **Single-Origin Production Build:** Running `npm run build` in `frontend/` generates `frontend/dist/`. When `frontend/dist/index.html` is present, [`backend/app/main.py`](backend/app/main.py) automatically mounts `/assets` and serves the React SPA directly on port `8000`.
 
 ---
 
-## 🛠️ Tech Stack
+## API Endpoints Overview
 
-- **Data Processing:** Python, Pandas, BeautifulSoup4, HTTPX
-- **Embeddings:** HuggingFace Sentence-Transformers (`intfloat/multilingual-e5-small`, `384-dim`)
-- **Vector Database:** Qdrant (`qdrant-client`, `langchain-qdrant`)
-- **RAG & Agent Orchestration:** LangChain, LangGraph (SSE streaming + SQLite checkpointer)
-- **LLM Inference:** OpenRouter / Groq / `llama.cpp` (`meta-llama/llama-3.3-70b-instruct`)
-- **Backend & Frontend:** FastAPI, Uvicorn, TailwindCSS, Marked.js, Vanilla JS
-- **DevOps:** Docker, Docker Compose, GitHub Actions CI
-=======
->>>>>>> 93352bd (Update app and docs after VS Code edits)
->>>>>>> 8a9a3f0
+Full request/response models and SSE frame specifications live in [`docs/api-contract.md`](docs/api-contract.md) and [`backend/app/schemas/contract.py`](backend/app/schemas/contract.py).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/health` | Public | Liveness & connectivity status for PostgreSQL, Qdrant, and Redis |
+| `GET` | `/ready` | Public | Qdrant collection point count, DB, and Redis readiness (`503` if Qdrant unavailable) |
+| `POST` | `/api/v1/auth/register` | Public (Rate-limited) | Register user with Argon2id password hash; returns `TokenResponse` (`201`) |
+| `POST` | `/api/v1/auth/login` | Public (Rate-limited) | Verify credentials; returns HS256 JWT `TokenResponse` (`200`) |
+| `GET` | `/api/v1/auth/me` | Bearer JWT | Return authenticated `UserOut` profile |
+| `POST` | `/api/v1/search` | Optional JWT | Hybrid RAG property search with Qdrant filters & Redis cache |
+| `GET` | `/api/v1/properties/{property_id}` | Public | Fetch single property by `property_id` (Qdrant scroll → JSON fallback) |
+| `POST` | `/api/v1/chat` | Optional JWT (Rate-limited) | Synchronous LangGraph agent conversation turn |
+| `POST` | `/api/v1/chat/stream` | Optional JWT (Rate-limited) | Streaming SSE `ChatEvent` (`token`, `tool`, `properties`, `done`, `error`) |
+| `GET` | `/api/v1/sessions` | Bearer JWT | List authenticated user's chat sessions (alias: `/api/v1/chat/sessions`) |
+| `GET` | `/api/v1/sessions/{session_id}` | Bearer JWT (Owner) | Fetch session & ordered message history (alias: `/api/v1/chat/sessions/{session_id}`) |
+| `DELETE` | `/api/v1/sessions/{session_id}` | Bearer JWT (Owner) | Delete owned session (`204`, alias: `/api/v1/chat/sessions/{session_id}`) |
+| `POST` | `/api/v1/interests` | Optional JWT | Record non-binding buyer viewing interest (`201`, alias: `/api/v1/interest`) |
+| `GET` | `/api/v1/interests` | Bearer JWT | List authenticated user's submitted buyer interests |
+| `PATCH` | `/api/v1/interests/{interest_id}` | Bearer JWT (Owner) | Update status (`pending`, `contacted`, `scheduled`, `closed`, `cancelled`) or notes |
+| `DELETE` | `/api/v1/interests/{interest_id}` | Bearer JWT (Owner) | Delete owned interest (`204`) |
+| `GET` | `/api/v1/favorites` | Bearer JWT | List saved user favorites |
+| `POST` | `/api/v1/favorites` | Bearer JWT | Idempotently save/refresh a favorite property (`201`) |
+| `DELETE` | `/api/v1/favorites/{property_id}` | Bearer JWT | Remove favorite (`204`) |
+| `GET` | `/api/v1/stats` | Public | Overall indexed market KPIs, sources, types & top 10 locations (Redis cached) |
+| `GET` | `/api/v1/stats/price` | Public | District price & price/m² distribution (`min`, `max`, `avg`, `median`, `p25`, `p75`) |
+| `POST` | `/api/v1/stats/evaluate` | Public | Fair-value verdict (`fair`, `below_market`, `above_market`, `insufficient_data`) + comparables |
+
+---
+
+## Testing, Linting & Evaluations
+
+All checks run automatically in CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), via [`Makefile`](Makefile) shortcuts, and via [`.pre-commit-config.yaml`](.pre-commit-config.yaml) hooks.
+
+### Backend Tests & Linting
+
+```bash
+cd backend
+
+# Syntax check
+python -m compileall app scripts
+
+# Ruff lint & format check (configured in backend/pyproject.toml)
+ruff check app tests scripts ../evals
+ruff format --check app tests
+
+# Unit tests (70 tests across auth, search, stats, ingestion, normalization, RAG & agent)
+pytest tests/unit -v --cov=app --cov-report=term-missing
+
+# Integration tests (requires live DATABASE_URL; skips cleanly if unreachable)
+pytest tests/integration -v -m integration
+```
+
+*(Root [`Makefile`](Makefile) shortcuts: `make test`, `make lint`, `make format`.)*
+
+### Frontend Typecheck, Tests & Production Build
+
+```bash
+cd frontend
+
+# TypeScript type-checking
+npm run typecheck
+
+# Vitest unit/component test suite (27 tests across 5 test files)
+npm test -- --run
+
+# Production bundle build (outputs to frontend/dist/)
+npm run build
+```
+
+*(Root [`Makefile`](Makefile) shortcuts: `make frontend-test`, `make frontend-build`.)*
+
+### RAG Benchmark Evaluations
+
+```bash
+# Dry-run dataset validation (no Qdrant or embedding model download required)
+python evals/run.py --dry-run
+
+# Full retrieval benchmark against indexed Qdrant (45 bilingual queries)
+python evals/run.py --k 6
+```
+
+Results are written to timestamped JSON reports under [`evals/results/`](evals/results/). See [`docs/evals.md`](docs/evals.md) for metric definitions and evaluation instructions.
+
+---
+
+## DEPI Graduation Team Roles
+
+| Workstream | Responsibilities | Primary Code & Docs Scope |
+|---|---|---|
+| **Data & RAG Engineering** | Dataset acquisition, bilingual Arabic/English normalization, budget parsing, rejection filtering, chunking, E5 + BM25 hybrid indexing, CrossEncoder reranking, market stats & valuation engine | `backend/app/rag/*`, `backend/scripts/*`, [`docs/data.md`](docs/data.md) |
+| **Agentic AI & Guardrails** | LangGraph `StateGraph`, 5 grounded tools, bilingual prompt/output guardrails, URL & booking verification, checkpointer hierarchy, deterministic fallback, Langfuse observability | `backend/app/agent/*`, [`docs/architecture.md`](docs/architecture.md) |
+| **Backend Platform, DB & Security** | FastAPI app lifecycle, SQLAlchemy ORM & Alembic migrations, Argon2id + HS256 JWT auth, Redis caching & rate limiting, REST + SSE endpoints, API contract | `backend/app/api/v1/*`, `backend/app/core/*`, `backend/app/db/*`, `backend/app/schemas/contract.py`, [`docs/api-contract.md`](docs/api-contract.md) |
+| **Frontend UI/UX Engineering** | Calm Warm Limestone Arabic RTL design system, React 19 SPA across 7 routes, SSE token/tool/property streaming client, Markdown comparison renderer, Zustand & React Query state | `frontend/src/*`, `frontend/Dockerfile`, `frontend/nginx.conf` |
+| **DevOps, QA, Evals & Defense Readiness** | Docker Compose + Caddy + backup automation, GitHub Actions CI & pre-commit, Pytest/Vitest suites, 45-query bilingual evaluation benchmark, technical docs & defense readiness | `deploy/*`, `.github/workflows/ci.yml`, `Makefile`, `backend/tests/*`, `evals/*`, `docs/*`, [`docs/defense-guide.md`](docs/defense-guide.md) |

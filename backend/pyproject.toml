@@ -1,0 +1,19 @@
+[project]
+name = "aqar-ai"
+version = "1.0.0"
+description = "Egyptian real-estate RAG and agentic assistant"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: tests requiring Postgres/Qdrant/Redis"]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B008"]
