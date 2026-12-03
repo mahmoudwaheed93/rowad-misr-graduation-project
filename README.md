@@ -1,6 +1,6 @@
 <div align="center">
 
-# Aqar-AI · عقار ذكي
+# Aqar-AI · 
 
 **Ask in Arabic or English. Get matched Egyptian listings.**
 
