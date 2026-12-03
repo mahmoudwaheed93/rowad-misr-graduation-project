@@ -232,6 +232,8 @@ def persist_chat_turn(
     if existing.user_id != resolved_user_id:
         raise PermissionError("Session belongs to another user")
     now = datetime.now(UTC)
+    if existing.title == "New Conversation":
+        existing.title = _build_session_title(user_message)
     existing.updated_at = now
 
     safe_properties = _normalize_json_records(properties)
