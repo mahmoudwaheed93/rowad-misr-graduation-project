@@ -36,14 +36,8 @@ def validate_production_settings() -> None:
         return
 
     secret = (settings.JWT_SECRET or "").strip()
-    if (
-        secret.lower() in _INSECURE_SECRET_VALUES
-        or len(secret.encode("utf-8")) < 32
-        or len(set(secret)) < 12
-    ):
-        raise RuntimeError(
-            "JWT_SECRET must be a non-placeholder secret of at least 32 bytes in production"
-        )
+    if secret.lower() in _INSECURE_SECRET_VALUES or len(secret.encode("utf-8")) < 32 or len(set(secret)) < 12:
+        raise RuntimeError("JWT_SECRET must be a non-placeholder secret of at least 32 bytes in production")
 
     database_password = unquote(urlsplit(settings.DATABASE_URL).password or "")
     if (

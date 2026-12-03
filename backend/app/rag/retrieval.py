@@ -464,8 +464,7 @@ def _latest_scraped_at(props: list[Property]) -> datetime | None:
     if not timestamps:
         return None
     normalized = [
-        value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-        for value in timestamps
+        value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC) for value in timestamps
     ]
     return max(normalized)
 

@@ -19,6 +19,7 @@ logger = logging.getLogger("aqar_ai.stats")
 
 router = APIRouter(prefix="/stats", tags=["Market Stats"])
 
+
 @router.get("", response_model=MarketStatsOut)
 def market_stats(transaction_type: Literal["sale", "rent"] = "sale") -> MarketStatsOut:
     """Return overall indexed real-estate market statistics with Redis caching."""
