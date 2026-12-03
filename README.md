@@ -52,7 +52,7 @@ It runs on your own server as happily as it runs on an Azure VM.
 Two screens of the running portal — the ingestion pipeline on the left, the
 aggregated listings in the middle, the streaming advisor on the right:
 
-![The multi-source portal with the LangGraph advisor](assets/screenshots/portal-dark.png)
+![The multi-source portal with the LangGraph advisor](portal-dark.png)
 
 **Multi-Source Portal & LangGraph Advisor** — three columns, one journey:
 
