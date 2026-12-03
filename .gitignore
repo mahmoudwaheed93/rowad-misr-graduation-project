@@ -2,19 +2,33 @@ __pycache__/
 *.py[cod]
 .venv/
 .env
+.env.local
+.env.*.local
 .pytest_cache/
 .ruff_cache/
 .coverage
+htmlcov/
 *.log
 .vscode/
 .DS_Store
-# Add private documents and generated indexes to local excludes when needed.
+
+# Private data and generated indexes
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+data/orders/*
+qdrant_storage/
+backend/data/
+deploy/backups/
+evals/results/
 
-# Local RAG index/data
-data/processed/chroma/
-__pycache__/
-.pytest_cache/
+# Frontend build artifacts
+node_modules/
+frontend/dist/
+
+# Local SQLite databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*

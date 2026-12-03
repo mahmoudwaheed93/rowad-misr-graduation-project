@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aqar-AI (عقار ذكي) | Explore Properties & Chat Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .prose-chat p { margin-bottom: 0.45rem; }
+    .prose-chat ul { list-style: disc; padding-inline-start: 1.25rem; margin-bottom: 0.45rem; }
+    .prose-chat a { color: #38bdf8; text-decoration: underline; }
+    .prose-chat pre { background: #020617; border: 1px solid #1e293b; border-radius: 0.5rem; padding: 0.6rem; overflow-x: auto; font-size: 11px; margin: 0.4rem 0; white-space: pre-wrap; }
+    .prose-chat table { width: 100%; border-collapse: collapse; font-size: 11px; margin: 0.5rem 0; display: block; overflow-x: auto; }
+    .prose-chat th, .prose-chat td { border: 1px solid #334155; padding: 0.35rem 0.5rem; text-align: left; }
+    .prose-chat th { background: #0f172a; color: #34d399; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans">
+
+  <!-- Top Header Bar -->
+  <header class="bg-slate-900/90 backdrop-blur border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 font-extrabold px-3 py-1 rounded-lg text-sm">A</div>
+        <div>
+          <h1 class="font-bold text-base tracking-tight">Aqar-AI <span class="text-emerald-400 font-normal">(عقار ذكي)</span></h1>
+          <p class="text-[11px] text-slate-400">CSV & Live Portal Real Estate Advisor</p>
+        </div>
+      </div>
+
+      <!-- Resource / Source Filter -->
+      <div class="flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl flex-wrap">
+        <span class="text-[11px] text-slate-400 mr-1">Resource:</span>
+        <button onclick="setSourceFilter('all')" id="src-all" class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-white font-medium transition">All</button>
+        <button onclick="setSourceFilter('csv')" id="src-csv" class="text-xs px-2.5 py-1 rounded-lg hover:bg-slate-800 text-amber-300 flex items-center gap-1 transition">
+          📄 CSV File
+        </button>
+        <button onclick="setSourceFilter('Property Finder')" id="src-pf" class="text-xs px-2.5 py-1 rounded-lg hover:bg-slate-800 text-rose-400 flex items-center gap-1.5 transition">
+          <span class="w-2 h-2 rounded-full bg-rose-500"></span> Property Finder
+        </button>
+        <button onclick="setSourceFilter('Nawy')" id="src-nawy" class="text-xs px-2.5 py-1 rounded-lg hover:bg-slate-800 text-emerald-400 flex items-center gap-1.5 transition">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Nawy
+        </button>
+        <button onclick="setSourceFilter('Aqarmap')" id="src-aqar" class="text-xs px-2.5 py-1 rounded-lg hover:bg-slate-800 text-sky-400 flex items-center gap-1.5 transition">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span> Aqarmap
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2 text-xs">
+        <span id="healthBadge" class="text-[10px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Checking...</span>
+        <button onclick="openOrdersModal()" class="bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 px-3 py-1.5 rounded-lg border border-emerald-700/60 transition">
+          📋 Reservations
+        </button>
+        <button onclick="toggleRtl()" id="rtlBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-lg border border-slate-700 transition">
+          🌐 LTR
+        </button>
+        <a href="/docs" target="_blank" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700 transition">/docs</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main 2-Branch Dashboard: Branch 1 (Explore Properties) + Branch 2 (Chat Assistant) -->
+  <main class="max-w-[1600px] w-full mx-auto px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
+
+    <!-- BRANCH 1 (7 Cols): Explore Properties (Click any photo or button to act) -->
+    <section class="lg:col-span-7 flex flex-col gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-bold text-sm text-white">
+            Explore Properties
+            <span class="text-xs font-normal text-emerald-400 ml-2">(Click any photo or button to act)</span>
+          </h2>
+          <div class="flex items-center gap-2">
+            <button id="compareBarBtn" onclick="compareSelectedInChat()" class="hidden text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-3 py-1 rounded-lg transition">
+              ⚖️ Compare Selected (<span id="compareCount">0</span>)
+            </button>
+            <span id="resultsCount" class="text-xs text-slate-400">Loading...</span>
+          </div>
+        </div>
+
+        <!-- Search Filter Inputs -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <input id="searchQuery" dir="auto" type="text" value="Apartment in New Cairo" placeholder="Location, compound, or keyword (Arabic / English)..."
+            class="sm:col-span-5 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          <input id="maxPrice" type="number" placeholder="Max Price (EGP)"
+            class="sm:col-span-3 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          <select id="bedrooms" class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
+            <option value="">Bedrooms</option>
+            <option value="1">1 Bed</option>
+            <option value="2">2 Beds</option>
+            <option value="3">3 Beds</option>
+            <option value="4">4 Beds</option>
+            <option value="5">5+ Beds</option>
+          </select>
+          <button onclick="runDirectSearch()"
+            class="sm:col-span-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg px-3 py-2 text-xs transition">
+            Search
+          </button>
+        </div>
+      </div>
+
+      <!-- Property Cards Grid -->
+      <div id="propertiesGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 overflow-y-auto pr-1 auto-rows-max" style="max-height: 76vh;"></div>
+    </section>
+
+    <!-- BRANCH 2 (5 Cols): Chat Assistant -->
+    <section class="lg:col-span-5 flex flex-col bg-slate-900 border border-slate-800 rounded-xl h-[85vh] sticky top-16">
+      <div class="p-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-sm text-white">Chat Assistant (Aqar-AI)</h2>
+          <p id="agentStatus" class="text-[11px] text-slate-400">Search • Compare • Buy/Reserve • CSV Chunks & Exact Links</p>
+        </div>
+        <button onclick="resetChat()" class="text-[11px] bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded text-slate-300">Reset</button>
+      </div>
+
+      <!-- Chat Messages -->
+      <div id="chatBox" class="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs">
+        <div dir="auto" class="bg-slate-800/90 text-slate-200 p-3 rounded-xl rounded-tl-none border border-slate-700/60">
+          👋 <b>مرحباً بك في عقار ذكي (Aqar-AI)</b><br/>
+          Click any <b>property photo</b> or select 2+ properties on the left to <b>Compare</b>, <b>Calculate Installments</b>, or <b>Buy/Reserve</b> (returns exact listing link for websites, or exact file chunk for CSV records).
+        </div>
+      </div>
+
+      <!-- Quick Prompts -->
+      <div class="px-3 py-2 border-t border-slate-800/80 flex flex-wrap gap-1.5">
+        <button onclick="sendQuickPrompt('شقة ٣ غرف في التجمع الخامس تحت ٧ مليون مع حساب القسط')"
+          class="text-[11px] bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 px-2.5 py-1 rounded-full transition">
+          شقة بالتجمع + القسط
+        </button>
+        <button onclick="sendQuickPrompt('Compare the top 3 apartments in New Cairo by price per sqm and installments')"
+          class="text-[11px] bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 px-2.5 py-1 rounded-full transition">
+          ⚖️ Compare Top 3
+        </button>
+        <button onclick="sendQuickPrompt('قارن بين الشقق المتاحة في القاهرة الجديدة')"
+          class="text-[11px] bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 px-2.5 py-1 rounded-full transition">
+          ⚖️ قارن العقارات
+        </button>
+        <button onclick="sendQuickPrompt('محتاج 9 عقارات من Nawy و Aqarmap باللينكات المباشرة')"
+          class="text-[11px] bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 px-2.5 py-1 rounded-full transition">
+          🌐 Nawy & Aqarmap
+        </button>
+      </div>
+
+      <!-- Chat Input -->
+      <form onsubmit="handleChatSubmit(event)" class="p-3 border-t border-slate-800 flex gap-2">
+        <input id="chatInput" dir="auto" type="text" placeholder="Ask in Arabic or English (search, compare, buy, installments)..."
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <button type="submit"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-lg text-xs transition">
+          ➤
+        </button>
+      </form>
+    </section>
+
+  </main>
+
+  <!-- INTERACTIVE PROPERTY MODAL -->
+  <div id="propertyModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="relative h-52">
+        <img id="modalImg" src="" alt="Property" class="w-full h-full object-cover" />
+        <button onclick="closePropertyModal()" class="absolute top-3 right-3 bg-slate-950/80 hover:bg-rose-600 text-white w-8 h-8 rounded-full font-bold text-sm transition">✕</button>
+        <div id="modalSourceBadge" class="absolute top-3 left-3 flex gap-1.5"></div>
+      </div>
+      <div class="p-5 space-y-3">
+        <h3 id="modalTitle" dir="auto" class="font-bold text-base text-white"></h3>
+        <div id="modalPrice" class="text-xl font-extrabold text-emerald-400"></div>
+        <p id="modalLocation" dir="auto" class="text-xs text-slate-400"></p>
+        <div id="modalSpecs" class="flex flex-wrap gap-3 text-xs text-slate-300 bg-slate-950 p-2.5 rounded-lg border border-slate-800"></div>
+
+        <!-- Resource Origin Box: Exact Website URL OR CSV File Chunk -->
+        <div id="modalResourceBox" class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs"></div>
+
+        <div class="border-t border-slate-800 pt-3 space-y-2">
+          <div class="text-xs font-semibold text-slate-300">Quick Buyer Reservation / Action:</div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="buyerName" type="text" placeholder="Your Name (e.g. Mostafa)" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+            <input id="buyerPhone" type="text" placeholder="Phone (+2010...)" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="modalBuyBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2 px-3 rounded-xl text-xs transition">
+            🛒 Buy / Reserve via AI Agent
+          </button>
+          <button id="modalInstallmentBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 px-3 rounded-xl text-xs transition">
+            🧮 Calculate Installments
+          </button>
+        </div>
+        <a id="modalPortalLink" href="#" target="_blank" class="hidden text-center w-full bg-slate-800 hover:bg-slate-700 text-sky-400 font-medium py-2 px-3 rounded-xl text-xs border border-slate-700 transition"></a>
+      </div>
+    </div>
+  </div>
+
+  <!-- SAVED RESERVATIONS MODAL -->
+  <div id="ordersModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-sm text-white">Saved Property Reservations</h3>
+          <p class="text-[11px] text-slate-400">Persisted in data/orders/purchase_orders.json</p>
+        </div>
+        <button onclick="closeOrdersModal()" class="bg-slate-800 hover:bg-rose-600 text-white w-7 h-7 rounded-full text-xs font-bold transition">✕</button>
+      </div>
+      <div id="ordersList" class="p-4 overflow-y-auto space-y-3 text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    let sessionId = "session_" + Math.random().toString(36).substring(2, 9);
+    let currentProperties = [];
+    let filteredProperties = [];
+    let selectedCompareIds = new Set();
+    let activeSourceFilter = "all";
+    let isRtl = false;
+
+    const PROPERTY_IMAGES = [
+      "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=600&q=80",
+      "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=600&q=80",
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=600&q=80",
+      "https://images.unsplash.com/photo-1613977257363-707ba9348227?auto=format&fit=crop&w=600&q=80",
+      "https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=600&q=80",
+      "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=600&q=80"
+    ];
+
+    function toggleRtl() {
+      isRtl = !isRtl;
+      document.documentElement.dir = isRtl ? "rtl" : "ltr";
+      document.getElementById("rtlBtn").textContent = isRtl ? "🌐 RTL" : "🌐 LTR";
+    }
+
+    function setAgentStatus(text) {
+      const el = document.getElementById("agentStatus");
+      if (el) el.textContent = text;
+    }
+
+    async function checkHealth() {
+      const badge = document.getElementById("healthBadge");
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        if (data.qdrant === "connected") {
+          badge.textContent = "● Qdrant Ready";
+          badge.className = "text-[10px] px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700";
+        } else {
+          badge.textContent = "● Degraded";
+          badge.className = "text-[10px] px-2.5 py-1 rounded-full bg-amber-950 text-amber-300 border border-amber-700";
+        }
+      } catch {
+        badge.textContent = "● Offline";
+        badge.className = "text-[10px] px-2.5 py-1 rounded-full bg-rose-950 text-rose-300 border border-rose-700";
+      }
+    }
+
+    function resolveResource(prop) {
+      const hasUrl = prop.url && typeof prop.url === "string" && prop.url.startsWith("http");
+      const sourceType = prop.source_type || (hasUrl ? "website" : "csv");
+      const sourceLabel = sourceType === "website" ? (prop.source || "Website") : "CSV File";
+      return { sourceType, sourceLabel, hasUrl };
+    }
+
+    function getResourceBadge(sourceType, sourceLabel) {
+      if (sourceType === "csv") {
+        return `<span class="bg-amber-400/95 text-slate-950 px-2 py-0.5 rounded text-[10px] font-bold shadow">📄 CSV File</span>`;
+      }
+      if (sourceLabel.includes("Nawy")) {
+        return `<span class="bg-emerald-500/95 text-slate-950 px-2 py-0.5 rounded text-[10px] font-bold shadow">🌐 Nawy</span>`;
+      }
+      if (sourceLabel.includes("Aqarmap")) {
+        return `<span class="bg-sky-500/95 text-slate-950 px-2 py-0.5 rounded text-[10px] font-bold shadow">🌐 Aqarmap</span>`;
+      }
+      return `<span class="bg-rose-500/95 text-white px-2 py-0.5 rounded text-[10px] font-bold shadow">🌐 ${sourceLabel}</span>`;
+    }
+
+    function setSourceFilter(source) {
+      activeSourceFilter = source;
+      ["src-all", "src-csv", "src-pf", "src-nawy", "src-aqar"].forEach(id => {
+        const btn = document.getElementById(id);
+        if (btn) btn.classList.remove("bg-slate-800", "font-medium");
+      });
+      const activeMap = { "all": "src-all", "csv": "src-csv", "Property Finder": "src-pf", "Nawy": "src-nawy", "Aqarmap": "src-aqar" };
+      const activeBtn = document.getElementById(activeMap[source]);
+      if (activeBtn) activeBtn.classList.add("bg-slate-800", "font-medium");
+      renderProperties(currentProperties);
+    }
+
+    function formatPrice(p) {
+      if (!p) return "Price on request";
+      return Number(p).toLocaleString() + " EGP";
+    }
+
+    function toggleCompare(propId, event) {
+      if (event) event.stopPropagation();
+      const id = String(propId);
+      if (selectedCompareIds.has(id)) {
+        selectedCompareIds.delete(id);
+      } else {
+        selectedCompareIds.add(id);
+      }
+      updateCompareBar();
+      renderProperties(currentProperties);
+    }
+
+    function updateCompareBar() {
+      const btn = document.getElementById("compareBarBtn");
+      const count = document.getElementById("compareCount");
+      count.textContent = selectedCompareIds.size;
+      if (selectedCompareIds.size >= 2) {
+        btn.classList.remove("hidden");
+      } else {
+        btn.classList.add("hidden");
+      }
+    }
+
+    function compareSelectedInChat() {
+      if (selectedCompareIds.size < 2) return;
+      const ids = Array.from(selectedCompareIds).map(id => `ID: ${id}`).join(", ");
+      sendQuickPrompt(`Compare these properties side by side (${ids})`);
+    }
+
+    function openPropertyModal(index) {
+      const p = filteredProperties[index];
+      if (!p) return;
+
+      document.getElementById("modalImg").src = p._img;
+      document.getElementById("modalSourceBadge").innerHTML = getResourceBadge(p._sourceType, p._sourceLabel);
+      document.getElementById("modalTitle").textContent = p.title || "Property Listing";
+      document.getElementById("modalPrice").textContent = formatPrice(p.price);
+      document.getElementById("modalLocation").textContent = `📍 ${p.location || "Egypt"} (ID: ${p.property_id})`;
+      document.getElementById("modalSpecs").innerHTML = `
+        <span>🛏️ ${p.bedrooms != null ? p.bedrooms : 3} Bedrooms</span> •
+        <span>🚿 ${p.bathrooms != null ? p.bathrooms : 2} Bathrooms</span> •
+        <span>📐 ${p.area_sqm ? p.area_sqm + " sqm" : "N/A"}</span> •
+        <span>💳 ${p.payment_method || "Cash / Installments"}</span>
+      `;
+
+      const resBox = document.getElementById("modalResourceBox");
+      const linkEl = document.getElementById("modalPortalLink");
+
+      if (p._sourceType === "website" && p._hasUrl) {
+        resBox.innerHTML = `
+          <div class="font-semibold text-sky-400">🌐 Resource: Website (${p._sourceLabel})</div>
+          <div class="text-slate-400 break-all">Exact URL: <a href="${p.url}" target="_blank" class="text-sky-300 underline">${p.url}</a></div>
+        `;
+        linkEl.href = p.url;
+        linkEl.textContent = `🔗 Open Exact Listing on ${p._sourceLabel} ↗`;
+        linkEl.classList.remove("hidden");
+        linkEl.classList.add("block");
+      } else {
+        const chunkPreview = (p.chunk_text || `Title: ${p.title} | Price: ${p.price} EGP`).replace(/</g, "&lt;");
+        resBox.innerHTML = `
+          <div class="font-semibold text-amber-300">📄 Resource: CSV File</div>
+          <div class="text-slate-400">File: <code class="text-slate-200">${p.source_file || "data/processed/property_documents.json"}</code></div>
+          <div class="text-slate-400">Chunk ID: <code class="text-slate-200">${p.chunk_id || p.property_id + "::chunk_0"}</code></div>
+          <pre class="bg-slate-900 border border-slate-800 rounded-lg p-2 text-[11px] text-slate-300 max-h-32 overflow-y-auto whitespace-pre-wrap">${chunkPreview}</pre>
+        `;
+        linkEl.classList.add("hidden");
+        linkEl.classList.remove("block");
+      }
+
+      document.getElementById("modalBuyBtn").onclick = () => {
+        const name = document.getElementById("buyerName").value.trim() || "Mostafa";
+        const phone = document.getElementById("buyerPhone").value.trim() || "+201000000000";
+        closePropertyModal();
+        const urlPart = (p._sourceType === "website" && p._hasUrl) ? ` URL: ${p.url}` : "";
+        sendQuickPrompt(
+          `Buy property titled: ${(p.title || "Unit").replace(/'/g, "")} (ID: ${p.property_id}) from ${p._sourceLabel} Resource: ${p._sourceType} priced at ${p.price || 5000000} EGP for buyer ${name} (${phone})${urlPart}`
+        );
+      };
+
+      document.getElementById("modalInstallmentBtn").onclick = () => {
+        closePropertyModal();
+        sendQuickPrompt(`Calculate 10% down payment and 8-year monthly installment for ${(p.title || "this property").replace(/'/g, "")} priced at ${p.price || 5000000} EGP`);
+      };
+
+      const modal = document.getElementById("propertyModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closePropertyModal() {
+      const modal = document.getElementById("propertyModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    async function openOrdersModal() {
+      const modal = document.getElementById("ordersModal");
+      const list = document.getElementById("ordersList");
+      list.innerHTML = `<div class="text-slate-400">Loading saved reservations...</div>`;
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      try {
+        const res = await fetch("/api/v1/orders");
+        const data = await res.json();
+        const orders = data.orders || [];
+        if (orders.length === 0) {
+          list.innerHTML = `<div class="text-slate-400 text-center py-8">No reservations saved yet.</div>`;
+          return;
+        }
+        list.innerHTML = orders.slice().reverse().map(o => `
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-400">${o.order_id}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/50">${o.status}</span>
+            </div>
+            <div class="font-semibold text-white">${o.property_title} <span class="text-slate-400">(${o.source_type || o.source_portal})</span></div>
+            <div class="text-slate-300">Price: <b>${Number(o.price_egp).toLocaleString()} EGP</b> • Down Payment: ${Number(o.down_payment_egp).toLocaleString()} EGP</div>
+            ${o.portal_checkout_url ? `<a href="${o.portal_checkout_url}" target="_blank" class="text-sky-400 underline break-all">${o.portal_checkout_url}</a>` : ""}
+            ${o.chunk_id ? `<div class="text-amber-300 text-[11px]">Chunk: ${o.chunk_id} (${o.source_file || ""})</div>` : ""}
+          </div>
+        `).join("");
+      } catch (err) {
+        list.innerHTML = `<div class="text-rose-400">Failed to load orders: ${err.message}</div>`;
+      }
+    }
+
+    function closeOrdersModal() {
+      const modal = document.getElementById("ordersModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function renderProperties(properties) {
+      const grid = document.getElementById("propertiesGrid");
+      const count = document.getElementById("resultsCount");
+
+      const enriched = (properties || []).map((p, i) => {
+        const res = resolveResource(p);
+        return {
+          ...p,
+          _sourceType: res.sourceType,
+          _sourceLabel: res.sourceLabel,
+          _hasUrl: res.hasUrl,
+          _img: PROPERTY_IMAGES[i % PROPERTY_IMAGES.length]
+        };
+      });
+
+      filteredProperties = activeSourceFilter === "all"
+        ? enriched
+        : activeSourceFilter === "csv"
+          ? enriched.filter(p => p._sourceType === "csv")
+          : enriched.filter(p => p._sourceType === "website" && p._sourceLabel.toLowerCase().includes(activeSourceFilter.toLowerCase()));
+
+      count.textContent = `${filteredProperties.length} properties shown`;
+
+      if (filteredProperties.length === 0) {
+        grid.innerHTML = `<div class="col-span-3 bg-slate-900 p-8 rounded-xl border border-slate-800 text-center text-slate-400 text-xs">No properties matched those criteria. Try switching resource filter to "All".</div>`;
+        return;
+      }
+
+      grid.innerHTML = filteredProperties.map((p, idx) => {
+        const isSelected = selectedCompareIds.has(String(p.property_id));
+        return `
+        <div class="bg-slate-900 rounded-xl border ${isSelected ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-slate-800 hover:border-emerald-500/60'} transition flex flex-col justify-between shadow-md">
+          <div>
+            <div onclick="openPropertyModal(${idx})" class="relative h-36 cursor-pointer overflow-hidden rounded-t-xl group">
+              <img src="${p._img}" alt="Property" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+              <div class="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition flex items-center justify-center">
+                <span class="opacity-0 group-hover:opacity-100 bg-slate-950/90 text-emerald-400 text-[11px] font-bold px-3 py-1 rounded-full border border-emerald-500/40 transition">
+                  🔍 Inspect & Act
+                </span>
+              </div>
+              <div class="absolute top-2 left-2">${getResourceBadge(p._sourceType, p._sourceLabel)}</div>
+              <button onclick="toggleCompare('${p.property_id}', event)"
+                class="absolute top-2 right-2 ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-950/85 text-slate-200 hover:bg-indigo-600'} font-bold text-[10px] px-2 py-0.5 rounded border border-slate-700 transition">
+                ${isSelected ? '✓ Compare' : '+ Compare'}
+              </button>
+            </div>
+
+            <div onclick="openPropertyModal(${idx})" class="p-3 cursor-pointer">
+              <h4 dir="auto" class="font-bold text-slate-100 text-xs truncate mb-1" title="${p.title || ''}">${p.title || 'Listing'}</h4>
+              <div class="text-sm font-extrabold text-emerald-400 mb-1">${formatPrice(p.price)}</div>
+              <p dir="auto" class="text-[11px] text-slate-400 mb-2 truncate">📍 ${p.location || 'Egypt'}</p>
+              <div class="flex items-center gap-2 text-[11px] text-slate-300 border-t border-slate-800 pt-2">
+                <span>🛏️ ${p.bedrooms != null ? p.bedrooms : 3} Beds</span> •
+                <span>🚿 ${p.bathrooms != null ? p.bathrooms : 2} Baths</span> •
+                <span>📐 ${p.area_sqm ? p.area_sqm + 'm²' : 'N/A'}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="px-3 pb-3 space-y-1.5">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="openPropertyModal(${idx})"
+                class="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white py-1.5 px-2 rounded-lg transition font-semibold">
+                🛒 Buy / Reserve
+              </button>
+              <button onclick="sendQuickPrompt('Calculate 10% down payment and 8-year monthly installment for ${(p.title || 'this property').replace(/'/g, '')} priced at ${p.price || 5000000} EGP')"
+                class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 px-2 rounded-lg border border-slate-700 transition font-medium">
+                🧮 Installment
+              </button>
+            </div>
+            ${p._sourceType === "website" && p._hasUrl
+              ? `<a href="${p.url}" target="_blank" class="block text-center w-full text-[11px] bg-slate-950 hover:bg-slate-800 text-sky-400 py-1 px-2 rounded-lg border border-slate-800 transition">🔗 Exact Listing on ${p._sourceLabel} ↗</a>`
+              : `<button onclick="openPropertyModal(${idx})" class="block text-center w-full text-[11px] bg-slate-950 hover:bg-slate-800 text-amber-300 py-1 px-2 rounded-lg border border-slate-800 transition">📄 View CSV Chunk (${p.chunk_id || p.property_id})</button>`
+            }
+          </div>
+        </div>
+      `;}).join("");
+    }
+
+    async function runDirectSearch() {
+      const query = document.getElementById("searchQuery").value.trim() || "Apartment in Cairo";
+      const maxPriceVal = document.getElementById("maxPrice").value;
+      const bedsVal = document.getElementById("bedrooms").value;
+
+      try {
+        const res = await fetch("/api/v1/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: query,
+            k: 9,
+            max_price: maxPriceVal ? Number(maxPriceVal) : null,
+            bedrooms: bedsVal ? Number(bedsVal) : null
+          })
+        });
+        currentProperties = await res.json();
+        renderProperties(currentProperties);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function appendMessage(role, content) {
+      const box = document.getElementById("chatBox");
+      const bubble = document.createElement("div");
+      bubble.setAttribute("dir", "auto");
+      if (role === "user") {
+        bubble.className = "bg-indigo-600 text-white p-2.5 rounded-xl rounded-tr-none ml-auto max-w-[85%]";
+        bubble.textContent = content;
+      } else {
+        bubble.className = "bg-slate-800/90 text-slate-200 p-3 rounded-xl rounded-tl-none border border-slate-700/60 max-w-[96%] prose-chat";
+        bubble.innerHTML = marked.parse(content);
+      }
+      box.appendChild(bubble);
+      box.scrollTop = box.scrollHeight;
+      return bubble;
+    }
+
+    async function handleChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const msg = input.value.trim();
+      if (!msg) return;
+      input.value = "";
+      await sendChatMessage(msg);
+    }
+
+    function sendQuickPrompt(text) {
+      sendChatMessage(text);
+    }
+
+    async function sendChatMessage(message) {
+      appendMessage("user", message);
+      setAgentStatus("⏳ Reasoning & calling tools...");
+      const loading = appendMessage("assistant", "⏳ *Aqar-AI thinking...*");
+
+      try {
+        const res = await fetch("/api/v1/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: message, session_id: sessionId })
+        });
+
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop() || "";
+
+          for (const part of parts) {
+            const line = part.trim();
+            if (!line.startsWith("data:")) continue;
+            const payload = JSON.parse(line.slice(5).trim());
+
+            if (payload.type === "step") {
+              setAgentStatus(payload.label || "Working...");
+            } else if (payload.type === "answer") {
+              loading.innerHTML = marked.parse(payload.content || "No response.");
+            } else if (payload.type === "properties" && payload.properties && payload.properties.length > 0) {
+              currentProperties = payload.properties;
+              renderProperties(currentProperties);
+            } else if (payload.type === "error") {
+              loading.innerHTML = `<span class="text-rose-400">Error: ${payload.detail}</span>`;
+            }
+          }
+        }
+      } catch {
+        try {
+          const res = await fetch("/api/v1/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: message, session_id: sessionId })
+          });
+          const data = await res.json();
+          loading.innerHTML = marked.parse(data.answer || data.detail || "No response.");
+          if (data.properties && data.properties.length > 0) {
+            currentProperties = data.properties;
+            renderProperties(currentProperties);
+          }
+        } catch (fallbackErr) {
+          loading.innerHTML = `<span class="text-rose-400">Error: ${fallbackErr.message}</span>`;
+        }
+      } finally {
+        setAgentStatus("Search • Compare • Buy/Reserve • CSV Chunks & Exact Links");
+      }
+    }
+
+    function resetChat() {
+      sessionId = "session_" + Math.random().toString(36).substring(2, 9);
+      document.getElementById("chatBox").innerHTML = `<div dir="auto" class="bg-slate-800/90 text-slate-200 p-3 rounded-xl rounded-tl-none border border-slate-700/60">Session cleared. Ask me to search, compare, calculate installments, or reserve a unit!</div>`;
+    }
+
+    checkHealth();
+    runDirectSearch();
+  </script>
+</body>
+</html>

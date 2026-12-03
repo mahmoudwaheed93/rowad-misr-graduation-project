@@ -1,0 +1,35 @@
+{$DOMAIN:localhost} {
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@sse {
+		path /api/v1/chat/stream
+	}
+
+	@api {
+		path /api/* /health /ready /docs /docs/* /openapi.json /redoc
+		not path /api/v1/chat/stream
+	}
+
+	handle @sse {
+		reverse_proxy api:8000 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle @api {
+		encode zstd gzip
+		reverse_proxy api:8000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}
