@@ -47,6 +47,7 @@ def validate_production_settings() -> None:
     ):
         raise RuntimeError("Production DATABASE_URL must use a non-placeholder password of at least 32 bytes")
 
+
 API_V1_PREFIX = "/api/v1"
 _RESERVED_EXACT_PATHS = frozenset({"api", "health", "ready", "docs", "redoc", "openapi.json"})
 
