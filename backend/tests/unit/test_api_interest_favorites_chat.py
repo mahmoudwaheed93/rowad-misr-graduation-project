@@ -131,6 +131,8 @@ def _make_property(
     return Property(
         property_id=property_id,
         title=title,
+        transaction_type="sale",
+        price_period="one_time",
         property_type="Apartment",
         location=location,
         price=price,

@@ -398,7 +398,7 @@ def _read_all_indexed_properties(limit: int | None = None) -> list[Property]:
     if json_props:
         return json_props
     if scroll_failed and props:
-        raise RuntimeError("Qdrant scroll failed before the full listing corpus could be read")
+        raise RuntimeError("Qdrant scroll failed; the full listing corpus could not be read")
     return props
 
 

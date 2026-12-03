@@ -50,6 +50,8 @@ def _sample_property(
     return Property(
         property_id=property_id,
         title=title,
+        transaction_type="sale",
+        price_period="one_time",
         property_type="Apartment",
         location="New Cairo",
         price=price,
@@ -164,8 +166,10 @@ def test_compare_properties_and_get_price_stats_tools(
     monkeypatch.setattr(
         tools_mod,
         "get_location_price_stats",
-        lambda loc, property_type=None: LocationPriceStatsOut(
+        lambda loc, property_type=None, transaction_type="sale": LocationPriceStatsOut(
             location=loc,
+            transaction_type=transaction_type,
+            price_period="monthly" if transaction_type == "rent" else "one_time",
             property_type=property_type,
             count=14,
             median_price=6_200_000.0,

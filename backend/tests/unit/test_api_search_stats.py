@@ -346,6 +346,8 @@ def test_market_stats_endpoint_and_cache(
     calls = 0
     expected = MarketStatsOut(
         total_properties=120,
+        transaction_type="sale",
+        price_period="one_time",
         avg_price=7_500_000.0,
         median_price=6_200_000.0,
         avg_price_per_sqm=42_000.0,
@@ -364,9 +366,10 @@ def test_market_stats_endpoint_and_cache(
         ],
     )
 
-    def _fake_market_stats() -> MarketStatsOut:
+    def _fake_market_stats(transaction_type: str = "sale") -> MarketStatsOut:
         nonlocal calls
         calls += 1
+        assert transaction_type == "sale"
         return expected
 
     monkeypatch.setattr(stats_router, "get_market_stats", _fake_market_stats)
@@ -395,11 +398,18 @@ def test_location_price_stats_endpoint(
 
     captured: dict[str, Any] = {}
 
-    def _fake_location_stats(location: str, property_type: str | None = None) -> LocationPriceStatsOut:
+    def _fake_location_stats(
+        location: str,
+        property_type: str | None = None,
+        transaction_type: str = "sale",
+    ) -> LocationPriceStatsOut:
         captured["location"] = location
         captured["property_type"] = property_type
+        captured["transaction_type"] = transaction_type
         return LocationPriceStatsOut(
             location=location,
+            transaction_type=transaction_type,
+            price_period="monthly" if transaction_type == "rent" else "one_time",
             property_type=property_type,
             count=12,
             min_price=3_500_000.0,
@@ -422,7 +432,11 @@ def test_location_price_stats_endpoint(
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert captured == {"location": "New Cairo", "property_type": "Apartment"}
+    assert captured == {
+        "location": "New Cairo",
+        "property_type": "Apartment",
+        "transaction_type": "sale",
+    }
     assert body["count"] == 12
     assert body["median_price_per_sqm"] == 40_000.0
     assert body["p25_price_per_sqm"] == 36_000.0
@@ -443,6 +457,8 @@ def test_evaluate_property_endpoint_and_validation(
         Property(
             property_id="NC-1",
             title="New Cairo Apartment 1",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Apartment",
             location="New Cairo",
             price=4_000_000.0,
@@ -453,6 +469,8 @@ def test_evaluate_property_endpoint_and_validation(
         Property(
             property_id="NC-2",
             title="New Cairo Apartment 2",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Apartment",
             location="New Cairo",
             price=6_000_000.0,
@@ -463,6 +481,8 @@ def test_evaluate_property_endpoint_and_validation(
         Property(
             property_id="NC-3",
             title="New Cairo Apartment 3",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Apartment",
             location="New Cairo",
             price=8_000_000.0,
