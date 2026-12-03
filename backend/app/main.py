@@ -50,6 +50,7 @@ def validate_production_settings() -> None:
 
 API_V1_PREFIX = "/api/v1"
 _RESERVED_EXACT_PATHS = frozenset({"api", "health", "ready", "docs", "redoc", "openapi.json"})
+_DOCS_ENABLED = settings.ENV.strip().lower() != "prod"
 
 
 def _resolve_frontend_dist() -> Path | None:
@@ -88,6 +89,9 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
     description="Egyptian Real Estate RAG & Agentic AI Backend",
+    docs_url="/docs" if _DOCS_ENABLED else None,
+    redoc_url="/redoc" if _DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if _DOCS_ENABLED else None,
     lifespan=lifespan,
 )
 
@@ -168,5 +172,5 @@ else:
         return {
             "service": settings.PROJECT_NAME,
             "version": settings.VERSION,
-            "docs": "/docs",
+            "docs": "/docs" if _DOCS_ENABLED else "disabled",
         }

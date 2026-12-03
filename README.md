@@ -15,6 +15,7 @@ Aqar-AI (`عقار ذكي`) is a full-stack bilingual (Arabic & English) Egyptia
 | [API & SSE Contract (`v1`)](docs/api-contract.md) | Canonical Pydantic schemas (`backend/app/schemas/contract.py`), `/health`, `/ready`, `/api/v1/*` endpoints, and Server-Sent Events `ChatEvent` streaming protocol |
 | [Evaluation Framework](docs/evals.md) | 45 bilingual benchmark queries (`evals/dataset.jsonl`), `evals/run.py` runner, constraint precision metrics, and benchmark template |
 | [Limitations & Roadmap](docs/limitations.md) | Honest technical trade-offs (external dataset download, CPU CrossEncoder latency, indicative installment math, lead logging vs. binding booking) & future milestones |
+| [Azure Live Deployment](deploy/azure/README.md) | One-command Azure VM deployment, HTTPS endpoint, dataset bootstrap, automatic deploys from `main`, and cost estimate |
 | [Graduation Defense Guide](docs/defense-guide.md) | DEPI presentation flow, live demo script, system talking points, and anticipated examiner Q&A |
 | [Canonical SQL Schema](docs/db-schema.sql) | PostgreSQL DDL mirror of SQLAlchemy ORM models and Alembic migration `0001_init_tables` |
 

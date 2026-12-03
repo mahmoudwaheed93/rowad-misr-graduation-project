@@ -8,6 +8,7 @@
 ## 1. Conventions
 
 - **API Prefix:** `/api/v1` (except `/health` and `/ready`)
+- **Interactive API Docs:** `/docs`, `/redoc`, and `/openapi.json` are enabled outside production and disabled when `ENV=prod`.
 - **Content-Type:** `application/json; charset=utf-8` (except `POST /api/v1/chat/stream` which returns `text/event-stream`)
 - **Authentication:** `Authorization: Bearer <access_token>` (HS256 JWT issued by `/api/v1/auth/register` or `/api/v1/auth/login`)
 - **Session IDs:** Must match `^[A-Za-z0-9_-]{6,64}$`

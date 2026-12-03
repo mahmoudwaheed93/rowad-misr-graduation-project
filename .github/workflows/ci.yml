@@ -93,4 +93,12 @@ jobs:
         run: docker compose -f deploy/docker-compose.yml --env-file deploy/.env.example config -q
 
       - name: Check backup script syntax
-        run: bash -n deploy/backup.sh
+        run: bash -n deploy/backup.sh deploy/azure/cloud-init.sh deploy/azure/update.sh
+
+      - name: Validate Azure Bicep template
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/Azure/bicep/releases/download/v0.49.2/bicep-linux-x64 \
+            --output /tmp/bicep
+          chmod +x /tmp/bicep
+          /tmp/bicep build deploy/azure/main.bicep --outfile /tmp/aqar-ai-azure-template.json
