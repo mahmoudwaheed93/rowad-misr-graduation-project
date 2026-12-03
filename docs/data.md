@@ -172,3 +172,54 @@ python scripts/bootstrap.py --dataset waddahali/real-estate-listings --rebuild -
 # Or using an already-downloaded raw CSV:
 python scripts/bootstrap.py --skip-download --rebuild --recreate
 ```
+
+---
+
+## 6. Measured Dataset Profile & Corpus Statistics
+
+The figures below were measured directly against the staged `waddahali/real-estate-listings` snapshot (`data/raw/properties.csv`), its normalized output (`data/processed/property_documents.json`), and the chunked Qdrant corpus (`egypt_real_estate`).
+
+### Raw CSV Summary (`data/raw/properties.csv`)
+- **File Size:** `72,440,854` bytes (`69.09 MiB`)
+- **Shape:** `39,713` rows × `53` columns (`0` exact duplicate rows)
+- **Currency:** `100%` `EGP` (`39,713 / 39,713`)
+- **Category & Offering Balance:**
+  - `rent` (`Residential for Rent`, `monthly`): `19,910` (`50.13%`)
+  - `buy` (`Residential for Sale`, `sell`): `19,803` (`49.87%`, including `1` row with missing `offering_type`/`price_egp`/`title`)
+- **All 53 Columns:**
+  `listing_id`, `internal_id`, `category`, `listing_type`, `detail_url`, `property_type`, `offering_type`, `completion_status`, `title`, `price_egp`, `price_period`, `price_currency`, `location_full`, `city`, `town`, `district`, `subdistrict`, `lat`, `lon`, `bedrooms`, `bathrooms`, `area_value`, `area_unit`, `furnished`, `listing_level`, `is_premium`, `is_verified`, `is_featured`, `is_new_construction`, `is_direct_from_dev`, `is_exclusive`, `listed_date`, `images_count`, `has_view_360`, `video_url`, `reference`, `rera`, `description`, `amenities`, `payment_method`, `agent_id`, `agent_name`, `agent_email`, `agent_is_super`, `agent_languages`, `broker_id`, `broker_name`, `broker_email`, `broker_phone`, `contact_phone`, `contact_whatsapp`, `contact_email`, `scraped_at`
+- **Notable Missing-Value Counts:**
+  - `rera`: `39,713` (`100.00%`), `video_url`: `39,511` (`99.49%`), `agent_languages`: `30,541` (`76.90%`)
+  - `completion_status`: `19,950` (`50.24%`), `payment_method`: `19,774` (`49.79%`), `furnished`: `8,385` (`21.11%`)
+  - `subdistrict`: `6,759` (`17.02%`), `district`: `347` (`0.87%`), `broker_email` / `broker_phone`: `203` (`0.51%`)
+  - `bedrooms`: `35` (`0.09%`), `amenities`: `33` (`0.08%`), `bathrooms`: `30` (`0.08%`), `agent_name`: `8` (`0.02%`)
+  - `1` incomplete row missing core listing attributes (`listing_id`, `title`, `price_egp`, `location_full`, `city`, `area_value`, `description`)
+
+### Raw Property Type & Governorate Distributions
+
+| Dimension | Top Measured Values (Raw CSV, `N = 39,713`) |
+|---|---|
+| **Property Type** | `Apartment` (`25,211`), `Villa` (`5,652`), `Townhouse` (`2,187`), `Chalet` (`1,661`), `Duplex` (`1,541`), `Twin House` (`1,426`), `Penthouse` (`1,240`), `iVilla` (`517`), `Hotel Apartment` (`107`), `Roof` (`57`), `Whole Building` (`40`), `Land` (`29`), `Cabin` (`19`), `Palace` (`15`), others/missing (`11`) |
+| **City / Governorate** | `Cairo` (`25,865`), `Giza` (`9,537`), `North Coast` (`1,809`), `Red Sea` (`1,430`), `Suez` (`517`), `Alexandria` (`468`), `Qalyubia` (`44`), `South Sainai` (`32`), `Sharqia` (`5`), `Matrouh` (`3`), `Al Daqahlya` (`1`), `Demyat` (`1`), missing (`1`) |
+
+### Ingestion, Rejection & Normalized Corpus (`data/processed/property_documents.json`)
+- **Processed JSON Size:** `109,811,999` bytes (`104.72 MiB`)
+- **Valid Normalized Listings:** `32,837` (`82.69%` of raw rows)
+  - `buy` listings: `19,802` | `rent` listings (`>= 50,000 EGP/mo`): `13,035`
+  - **Source Breakdown:** `Property Finder`: `32,837` (`100%`), `source_type = "website"` (`32,837`, all carrying verified `https://` listing URLs)
+- **Rejected Listings (`6,876` total / `17.31%`):**
+  - `no_price`: `1` (`buy`)
+  - `low_price` (`< 50,000 EGP`): `6,875` (`rent`)
+  - `no_location`: `0`
+  - `duplicate`: `0`
+- **Normalized Property Types (Top 10):** `Apartment` (`18,753`), `Villa` (`5,611`), `Townhouse` (`2,145`), `Chalet` (`1,657`), `Duplex` (`1,460`), `Twin House` (`1,414`), `Penthouse` (`1,072`), `iVilla` (`481`), `Hotel Apartment` (`107`), `Whole Building` (`40`)
+- **Numeric Distributions across `32,837` Valid Listings:**
+
+| Field | Min | P25 | Median | Mean | P75 | Max |
+|---|---|---|---|---|---|---|
+| **Price (EGP)** | `50,000` | `100,000` | `4,200,000` | `9,654,683.22` | `11,050,000` | `1,000,000,000` |
+| **Area (m²)** | `1` | `138` | `190` | `233.18` | `260` | `96,600` |
+| **Price per m² (EGP/m²)** | `83.33` | `476.47` | `35,000` | `50,602.57` | `72,727.27` | `14,000,000` |
+
+### Chunking & Qdrant Index (`egypt_real_estate`)
+- **Total Indexed Chunks (Qdrant Points):** `59,064` across `32,837` unique listings (`14,478` single-chunk listings + `18,359` multi-chunk listings: `10,902` × 2 chunks, `7,094` × 3 chunks, `315` × 4 chunks, `48` × 5 chunks).

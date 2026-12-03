@@ -77,9 +77,9 @@ To compare retrieval modes, toggle settings via environment variables before run
 |---|---|---|---|---|---|---|
 | **Dry-Run (`--dry-run`)** | 45 | 6 | `0.0` | `1.0` | `0.0` | Verified (`errors: 0`, written locally to `evals/results/`) |
 | **Unindexed Qdrant (`index_empty: true`)** | 45 | 6 | `0.0` | `1.0` | `0.0` | Verified (`errors: 0`, written locally to `evals/results/`) |
-| **Dense Only (`E5-small`, no sparse)** | 45 | 6 | *TBD after indexing* | *TBD* | *TBD* | Run after `bootstrap.py` |
-| **Hybrid (`E5-small` + `Qdrant/bm25`, `RERANK_ENABLED=false`)** | 45 | 6 | *TBD after indexing* | *TBD* | *TBD* | Run after `bootstrap.py` |
-| **Hybrid + CrossEncoder (`RERANK_ENABLED=true`)** | 45 | 6 | *TBD after indexing* | *TBD* | *TBD* | Run after `bootstrap.py` |
+| **Dense Only (`E5-small`, no sparse)** | 45 | 6 | `0.2578` | `0.0` | `258.83` | Measured (`59,064` chunks, `errors: 0`, `20261203T044004Z.json`) |
+| **Hybrid (`E5-small` + `Qdrant/bm25`, `RERANK_ENABLED=false`)** | 45 | 6 | `0.2215` | `0.0` | `2220.15` | Measured (`59,064` chunks, `errors: 0`, `20261203T044144Z.json`) |
+| **Hybrid + CrossEncoder (`RERANK_ENABLED=true`)** | 45 | 6 | `0.3074` | `0.0` | `5797.07` | Measured (`59,064` chunks, `errors: 0`, `20261203T044605Z.json`) |
 
 ### Unit Verification Coverage
 In addition to live retrieval evals, offline unit tests in [`backend/tests/unit/test_rag.py`](../backend/tests/unit/test_rag.py) and [`backend/tests/unit/test_normalize.py`](../backend/tests/unit/test_normalize.py) verify:
