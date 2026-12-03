@@ -17,7 +17,6 @@ from sqlalchemy.pool import StaticPool
 from app.agent import service as agent_service
 from app.agent import tools as agent_tools
 from app.api.v1 import favorites as favorites_router
-from app.api.v1 import interest as interest_router
 from app.core import redis_client
 from app.core.config import settings
 from app.db.models import ChatMessage, ChatSession

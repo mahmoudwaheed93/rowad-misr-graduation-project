@@ -7,7 +7,13 @@ import pandas as pd
 import pytest
 
 from app.rag.chunking import chunk_text, load_property_documents
-from app.rag.ingestion import _clean_number, _parse_amenities, detect_source, ingest_all_sources, normalize_row
+from app.rag.ingestion import (
+    _clean_number,
+    _parse_amenities,
+    detect_source,
+    ingest_all_sources,
+    normalize_row,
+)
 
 
 def test_clean_number_and_parse_amenities_helpers() -> None:

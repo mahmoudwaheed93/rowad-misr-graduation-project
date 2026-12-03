@@ -6,7 +6,7 @@ import statistics
 import threading
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.documents import Document
@@ -464,7 +464,7 @@ def _latest_scraped_at(props: list[Property]) -> datetime | None:
     if not timestamps:
         return None
     normalized = [
-        value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
         for value in timestamps
     ]
     return max(normalized)
