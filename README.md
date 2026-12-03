@@ -52,7 +52,7 @@ It runs on your own server as happily as it runs on an Azure VM.
 Two screens of the running portal — the ingestion pipeline on the left, the
 aggregated listings in the middle, the streaming advisor on the right:
 
-![The multi-source portal with the LangGraph advisor](portal-dark.png)
+![The multi-source portal with the LangGraph advisor](explore-dark.png)
 
 **Multi-Source Portal & LangGraph Advisor** — three columns, one journey:
 
@@ -70,7 +70,7 @@ aggregated listings in the middle, the streaming advisor on the right:
   match is **Apartment in Mountain View 1.1 Compound**: 3,300,000 EGP, 140 sqm,
   3 bedrooms, 3 bathrooms, with its source named.
 
-![Explore properties and the Arabic-first assistant](assets/screenshots/explore-dark.png)
+![Explore properties and the Arabic-first assistant](portal-dark.png)
 
 **Explore Properties** — the search panel with its filters and result cards,
 each carrying **Buy/Reserve** and **Installment** actions and an `Open on
