@@ -62,6 +62,11 @@ EOF
 
 systemctl daemon-reload
 
+# The API runs as UID 10001 inside the container; the repository clone and
+# bind-mounted data directory are created by root during cloud-init.
+mkdir -p "${APP_DIR}/data/raw" "${APP_DIR}/data/processed"
+chown -R 10001:10001 "${APP_DIR}/data"
+
 echo '[bootstrap] Building and starting the six-service Aqar-AI stack.'
 cd "${APP_DIR}"
 docker compose --parallel 1 -f deploy/docker-compose.yml --env-file deploy/.env up --build -d
@@ -82,8 +87,10 @@ if [[ "${healthy}" -ne 1 ]]; then
 fi
 
 echo '[bootstrap] Importing the project dataset and indexing Qdrant.'
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T api \
-  python scripts/bootstrap.py --dataset waddahali/real-estate-listings --recreate
+if ! docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T api \
+  python scripts/bootstrap.py --dataset waddahali/real-estate-listings --recreate; then
+  echo '[bootstrap] Dataset import failed; the app is up, but its property index may be empty.' >&2
+fi
 
 systemctl enable --now aqar-update.timer
 

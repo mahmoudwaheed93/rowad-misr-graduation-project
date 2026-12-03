@@ -22,13 +22,12 @@ Prerequisites: Azure CLI, OpenSSH Client, a signed-in Azure account with permiss
 
 ```powershell
 az login
-.
-deploy\azure\deploy.ps1 -ResourceGroupName rg-aqar-ai-live -Location uaenorth
+.\deploy\azure\deploy.ps1 -ResourceGroupName rg-aqar-ai-live -Location uaenorth
 ```
 
 The script generates a DNS label and a local SSH key under `deploy/azure/.local/`; that directory is ignored by Git. The SSH public key is installed on the VM, but inbound SSH remains closed. The output URL will look like `https://aqar-ai-<suffix>.uaenorth.cloudapp.azure.com`.
 
-Cloud-init installs Docker Compose, creates random PostgreSQL/JWT secrets on the VM, starts the application, waits for the API, then downloads and indexes the project's documented public Kaggle dataset. The raw dataset and all Compose volumes live on the VM's managed disk and are not committed to GitHub. A failed dataset download leaves the application running with an empty index; inspect `/var/log/aqar-bootstrap.log` and the VM's container logs if that happens.
+Cloud-init installs Docker Compose, creates random PostgreSQL/JWT secrets on the VM, starts the application, waits for the API, then downloads and indexes the project's documented public Kaggle dataset. The raw dataset and all Compose volumes, including agent-memory checkpoints, live on the VM's managed disk and are not committed to GitHub. The API container is granted write access to the dataset directory. A failed dataset download leaves the application running with an empty index; inspect `/var/log/aqar-bootstrap.log` and the VM's container logs if that happens. The update timer is still enabled after a failed initial import.
 
 The initial image build and vector indexing can take several minutes. Later commits pushed to `main` are detected by a systemd timer and deployed automatically. The VM does not require a GitHub token because the repository is public.
 
@@ -39,4 +38,4 @@ az vm get-instance-view --resource-group rg-aqar-ai-live --name aqar-ai-live --q
 az vm run-command invoke --resource-group rg-aqar-ai-live --name aqar-ai-live --command-id RunShellScript --scripts "docker compose -f /opt/aqar-ai/deploy/docker-compose.yml --env-file /opt/aqar-ai/deploy/.env ps"
 ```
 
-The existing backup script writes database dumps and Qdrant snapshots to `deploy/backups` on the VM disk. Copy those backups off the VM before deleting the resource group; they are not replicated to a separate storage account.
+The backup script writes PostgreSQL dumps, Qdrant snapshots, and a consistent SQLite agent-memory backup to `deploy/backups` on the VM disk. Copy those backups off the VM before deleting the resource group; they are not replicated to a separate storage account.

@@ -60,6 +60,7 @@ services:
     volumes:
       - ../data:/data
       - hfcache:/home/appuser/.cache/huggingface
+      - agentdata:/app/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,5 +115,6 @@ volumes:
   redisdata:
   qdrant:
   hfcache:
+  agentdata:
   caddy_data:
   caddy_config:

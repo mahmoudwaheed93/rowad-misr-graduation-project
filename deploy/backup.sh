@@ -50,4 +50,15 @@ else
     echo "[backup] Warning: could not parse snapshot filename from Qdrant response." >&2
 fi
 
+API_CONTAINER="$(docker compose -f "${COMPOSE_FILE}" ps -q api)"
+if [[ -n "${API_CONTAINER}" ]] && docker compose -f "${COMPOSE_FILE}" exec -T api test -f /app/data/agent_memory.db; then
+    AGENT_MEMORY_BACKUP_FILE="${BACKUP_DIR}/agent_memory_${TIMESTAMP}.db"
+    echo "[backup] Creating a consistent SQLite agent-memory backup at ${AGENT_MEMORY_BACKUP_FILE}..."
+    docker compose -f "${COMPOSE_FILE}" exec -T api python -c \
+        "import sqlite3; source=sqlite3.connect('/app/data/agent_memory.db'); target=sqlite3.connect('/tmp/agent_memory_backup.db'); source.backup(target); target.close(); source.close()"
+    docker cp "${API_CONTAINER}:/tmp/agent_memory_backup.db" "${AGENT_MEMORY_BACKUP_FILE}"
+    docker compose -f "${COMPOSE_FILE}" exec -T api rm -f /tmp/agent_memory_backup.db
+    echo "[backup] Agent-memory database saved: ${AGENT_MEMORY_BACKUP_FILE}"
+fi
+
 echo "[backup] All backups completed in ${BACKUP_DIR}"
