@@ -26,6 +26,9 @@ def index_properties(
 
     if recreate:
         recreate_collection()
+        from app.rag.retrieval import clear_property_snapshot_cache
+
+        clear_property_snapshot_cache()
     else:
         ensure_collection()
 
@@ -63,6 +66,10 @@ def index_properties(
         ]
         vector_store.add_documents(documents=batch, ids=ids)
         total_indexed += len(batch)
+
+    from app.rag.retrieval import clear_property_snapshot_cache
+
+    clear_property_snapshot_cache()
 
     logger.info("Indexed %d chunks into Qdrant successfully.", total_indexed)
     return total_indexed

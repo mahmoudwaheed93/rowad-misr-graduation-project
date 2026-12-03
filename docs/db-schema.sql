@@ -18,6 +18,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email);
 
 CREATE TABLE IF NOT EXISTS chat_sessions (
     id VARCHAR(64) PRIMARY KEY,
+    checkpoint_id VARCHAR(64) NOT NULL UNIQUE,
+    session_secret_hash VARCHAR(64),
     user_id UUID REFERENCES users (id) ON DELETE SET NULL,
     title VARCHAR(200) NOT NULL DEFAULT 'New Conversation',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -59,6 +61,8 @@ CREATE TABLE IF NOT EXISTS interests (
     session_id VARCHAR(64),
     property_id VARCHAR(128) NOT NULL,
     property_title VARCHAR(300) NOT NULL,
+    transaction_type VARCHAR(16) NOT NULL DEFAULT 'unknown',
+    price_period VARCHAR(16) NOT NULL DEFAULT 'unknown',
     location VARCHAR(255),
     price_egp DOUBLE PRECISION,
     source VARCHAR(64) NOT NULL DEFAULT 'Unknown',

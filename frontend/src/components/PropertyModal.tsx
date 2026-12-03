@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import {
@@ -116,10 +123,16 @@ export function PropertyInterestForm({
     const effectivePlan =
       paymentPlan?.trim() ||
       property.payment_method?.trim() ||
-      (property.price && property.price > 0 ? 'مقدم 10% / تقسيط 8 سنوات (استرشادي)' : null);
+      (property.transaction_type === 'rent' || property.price_period === 'monthly'
+        ? 'استفسار عن إيجار شهري ومعاينة'
+        : property.price && property.price > 0
+          ? 'مقدم 10% / تقسيط 8 سنوات (استرشادي)'
+          : null);
 
     mutation.mutate({
       property_id: property.property_id,
+      transaction_type: property.transaction_type ?? 'unknown',
+      price_period: property.price_period ?? 'unknown',
       property_title: property.title,
       location: property.location ?? null,
       price_egp: property.price ?? null,
@@ -300,15 +313,64 @@ export interface PropertyModalProps {
 }
 
 export function PropertyModal({ property, onClose, sessionId }: PropertyModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!property) return undefined;
 
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+
+    const previousActiveElement =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    dialog.focus();
+
+    const getFocusableElements = () =>
+      Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(
+        (element) =>
+          !element.closest('[hidden], [aria-hidden="true"], [inert]') &&
+          !element.matches(':disabled') &&
+          element.tabIndex >= 0
+      );
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+
+      if (event.key !== 'Tab') {
+        return;
+      }
+
+      const focusableElements = getFocusableElements();
+      const firstFocusable = focusableElements[0];
+      const lastFocusable = focusableElements[focusableElements.length - 1];
+      if (!firstFocusable || !lastFocusable) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const activeElement = document.activeElement;
+      const focusIsOutsideDialog = !dialog.contains(activeElement);
+      if (
+        event.shiftKey &&
+        (activeElement === firstFocusable || activeElement === dialog || focusIsOutsideDialog)
+      ) {
+        event.preventDefault();
+        lastFocusable.focus();
+      } else if (!event.shiftKey && (activeElement === lastFocusable || focusIsOutsideDialog)) {
+        event.preventDefault();
+        firstFocusable.focus();
       }
     };
 
@@ -316,24 +378,36 @@ export function PropertyModal({ property, onClose, sessionId }: PropertyModalPro
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
+      if (previousActiveElement?.isConnected) {
+        previousActiveElement.focus();
+      }
     };
-  }, [property, onClose]);
+  }, [property]);
 
   if (!property) {
     return null;
   }
 
-  return <PropertyModalContent property={property} onClose={onClose} sessionId={sessionId} />;
+  return (
+    <PropertyModalContent
+      property={property}
+      onClose={onClose}
+      sessionId={sessionId}
+      dialogRef={dialogRef}
+    />
+  );
 }
 
 function PropertyModalContent({
   property,
   onClose,
   sessionId,
+  dialogRef,
 }: {
   property: Property;
   onClose: () => void;
   sessionId?: string | null;
+  dialogRef: RefObject<HTMLDivElement | null>;
 }) {
   const {
     isFavorited,
@@ -351,7 +425,11 @@ function PropertyModalContent({
   const effectivePpsqm = getEffectivePricePerSqm(property);
   const bedroomsLabel = formatBedroomsLabel(property.bedrooms);
   const bathroomsLabel = formatBathroomsLabel(property.bathrooms);
-  const installment = calculateInstallmentEstimate(property.price, 10, 8);
+  const installment =
+    property.transaction_type === 'sale' && property.price_period !== 'monthly'
+      ? calculateInstallmentEstimate(property.price, 10, 8)
+      : null;
+  const monthlyPrice = property.price_period === 'monthly';
   const detailUrl = `/properties/${encodeURIComponent(property.property_id)}`;
 
   const handleBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -362,9 +440,11 @@ function PropertyModalContent({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="property-modal-title"
+      tabIndex={-1}
       onClick={handleBackdropClick}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/55 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
     >
@@ -472,13 +552,15 @@ function PropertyModalContent({
           {/* Price & Specs Summary */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-[#F7F5F0] border border-[#E5DFD3] rounded-2xl p-4 space-y-1.5">
-              <span className="text-xs font-medium text-[#78716C]">السعر المطلوب</span>
+              <span className="text-xs font-medium text-[#78716C]">
+                {monthlyPrice ? 'الإيجار الشهري المطلوب' : 'السعر المطلوب'}
+              </span>
               <div className="tabular-nums font-display font-bold text-2xl text-[#143F3B]">
-                {formatPrice(property.price)}
+                {formatPrice(property.price)}{monthlyPrice ? ' / شهر' : ''}
               </div>
               {effectivePpsqm !== null && (
                 <p className="tabular-nums text-xs font-semibold text-[#57534E]">
-                  متوسط سعر المتر: {formatPricePerSqm(effectivePpsqm)}
+                  متوسط سعر المتر: {formatPricePerSqm(effectivePpsqm)}{monthlyPrice ? ' / شهر' : ''}
                 </p>
               )}
               {property.payment_method && (
@@ -532,7 +614,7 @@ function PropertyModalContent({
                   onClick={onClose}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#143F3B] hover:text-[#B46440] transition-colors"
                 >
-                  <span>فتح صفحة العقار الكاملة وحاسبة التقسيط</span>
+                  <span>فتح صفحة العقار الكاملة والتفاصيل</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
@@ -572,6 +654,11 @@ function PropertyModalContent({
                 حسبة استرشادية مبسطة بدون فوائد بغرض المقارنة الأولية؛ تختلف خطط السداد الفعلية حسب المطور أو البائع.
               </p>
             </div>
+          )}
+          {property.transaction_type === 'rent' && (
+            <p className="rounded-xl bg-[#F7F5F0] px-3.5 py-2.5 text-xs text-[#57534E]">
+              السعر المعروض إيجار شهري؛ حاسبة مقدم الشراء والتقسيط لا تنطبق على الإيجارات.
+            </p>
           )}
 
           {/* Description */}

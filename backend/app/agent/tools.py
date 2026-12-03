@@ -56,18 +56,20 @@ def search_properties(
     location_keyword: str | None = None,
     property_type: str | None = None,
     sources: list[str] | None = None,
+    transaction_type: str | None = None,
 ) -> str:
     """Search indexed Egyptian real-estate listings matching query and optional filters.
 
     Args:
         query: Natural-language search query in Arabic or English.
-        min_price: Optional minimum listing price in EGP.
-        max_price: Optional maximum listing price in EGP.
+        min_price: Optional minimum listing price in EGP (or EGP/month for rentals).
+        max_price: Optional maximum listing price in EGP (or EGP/month for rentals).
         min_bedrooms: Optional minimum number of bedrooms.
         min_area: Optional minimum unit area in square meters (m²).
         location_keyword: Optional Egyptian district, compound, or city name.
         property_type: Optional unit type (e.g., Apartment, Villa, Townhouse, Duplex, Chalet).
         sources: Optional list of listing sources (e.g., Property Finder, Nawy, Aqarmap).
+        transaction_type: Optional sale or rent listing filter.
     """
     cleaned_loc = (
         location_keyword.strip() if isinstance(location_keyword, str) and location_keyword.strip() else None
@@ -115,6 +117,7 @@ def search_properties(
             location_keyword=cleaned_loc,
             property_type=cleaned_type,
             sources=cleaned_sources,
+            transaction_type=transaction_type if transaction_type in {"sale", "rent"} else None,
         )
     except Exception as exc:
         logger.warning("search_properties retrieval failed: %s", exc)
@@ -250,12 +253,17 @@ def compare_properties(property_ids: list[str]) -> str:
 
 
 @tool
-def get_price_stats(location: str, property_type: str | None = None) -> str:
+def get_price_stats(
+    location: str,
+    property_type: str | None = None,
+    transaction_type: str = "sale",
+) -> str:
     """Compute real market price and price-per-m² statistics for an Egyptian district or compound.
 
     Args:
         location: Egyptian district, compound, or governorate (Arabic or English).
         property_type: Optional property type filter (e.g., Apartment, Villa).
+        transaction_type: Sale or rent (defaults to sale); rent statistics are monthly.
     """
     cleaned_location = (location or "").strip()
     cleaned_type = property_type.strip() if isinstance(property_type, str) and property_type.strip() else None
@@ -263,11 +271,16 @@ def get_price_stats(location: str, property_type: str | None = None) -> str:
         return LocationPriceStatsOut(
             location="",
             property_type=cleaned_type,
+            transaction_type=transaction_type if transaction_type in {"sale", "rent"} else "sale",
             count=0,
         ).model_dump_json()
 
     try:
-        stats = get_location_price_stats(cleaned_location, property_type=cleaned_type)
+        stats = get_location_price_stats(
+            cleaned_location,
+            property_type=cleaned_type,
+            transaction_type=transaction_type if transaction_type in {"sale", "rent"} else "sale",
+        )
         return stats.model_dump_json()
     except Exception as exc:
         logger.warning("get_price_stats failed for location=%s: %s", cleaned_location, exc)
@@ -332,6 +345,7 @@ def calculate_installment(
     down_payment_percent: float = 10.0,
     years: int = 8,
     annual_interest_rate: float = 0.0,
+    transaction_type: str = "sale",
 ) -> str:
     """Calculate an indicative property installment schedule (down payment, monthly, quarterly).
 
@@ -340,7 +354,12 @@ def calculate_installment(
         down_payment_percent: Down payment percentage (0 <= value < 100).
         years: Installment tenure in years (1 <= years <= 40).
         annual_interest_rate: Annual interest rate percentage (0 <= rate <= 100).
+        transaction_type: Must be sale; rental amounts are recurring payments, not purchase prices.
     """
+    if transaction_type != "sale":
+        msg = "Installment estimates apply to sale prices only; rental prices are monthly recurring amounts."
+        return _json_dumps({"status": "error", "error": msg, "detail": msg})
+
     if not _is_finite_number(total_price) or total_price <= 0:
         msg = "total_price must be greater than 0."
         return _json_dumps({"status": "error", "error": msg, "detail": msg})

@@ -37,7 +37,7 @@ Aqar-AI (`عقار ذكي`) is a full-stack bilingual (Arabic & English) Egyptia
 - **PostgreSQL + Redis + Qdrant Persistence & Production Stack:**
   - **PostgreSQL + Alembic (`backend/alembic/versions/0001_init_tables.py`):** Stores `users` (Argon2id password hashes), `chat_sessions`, `chat_messages` (with JSONB `properties_json` & `tool_calls_json`), `favorites`, and `interests` (replacing legacy JSON orders).
   - **LangGraph Memory Hierarchy:** `PostgresSaver` → `SqliteSaver` (`./data/agent_memory.db` with WAL mode) → `MemorySaver`.
-  - **Redis (`backend/app/core/redis_client.py`):** Caches `/api/v1/search` (`search:v1:<sha256>`) and `/api/v1/stats` (`stats:market:v1`) and enforces auth/chat rate limits with thread-safe in-memory sliding-window fallback if Redis is offline.
+  - **Redis (`backend/app/core/redis_client.py`):** Caches `/api/v1/search` (`search:v2:<sha256>`) and sale/rent market stats (`stats:market:v2:<type>`) and enforces auth/chat/interest rate limits with thread-safe in-memory sliding-window fallback if Redis is offline.
   - **Containerized Reverse-Proxy Stack ([`deploy/`](deploy/docker-compose.yml)):** 6-service Docker Compose (`postgres`, `redis`, `qdrant`, `api`, `frontend`, `caddy`) with unbuffered SSE routing (`flush_interval -1` in [`deploy/Caddyfile`](deploy/Caddyfile)), backup script ([`deploy/backup.sh`](deploy/backup.sh)), and optional **Langfuse** telemetry.
 
 - **Calm Warm Limestone Arabic RTL UI ([`frontend/`](frontend/)):**
@@ -235,7 +235,8 @@ LOG_LEVEL=INFO
 ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000
 
 # PostgreSQL & Redis
-DATABASE_URL=postgresql+psycopg://aqar:aqar@localhost:5432/aqar
+# Set your local database credentials; production requires a strong unique password.
+DATABASE_URL=postgresql+psycopg://aqar:YOUR_LOCAL_PASSWORD@localhost:5432/aqar
 REDIS_URL=redis://localhost:6379/0
 
 # Qdrant & Embeddings (leave QDRANT_URL unset to use local ./qdrant_storage)
@@ -313,7 +314,7 @@ Full request/response models and SSE frame specifications live in [`docs/api-con
 | `POST` | `/api/v1/auth/register` | Public (Rate-limited) | Register user with Argon2id password hash; returns `TokenResponse` (`201`) |
 | `POST` | `/api/v1/auth/login` | Public (Rate-limited) | Verify credentials; returns HS256 JWT `TokenResponse` (`200`) |
 | `GET` | `/api/v1/auth/me` | Bearer JWT | Return authenticated `UserOut` profile |
-| `POST` | `/api/v1/search` | Optional JWT | Hybrid RAG property search with Qdrant filters & Redis cache |
+| `POST` | `/api/v1/search` | Optional JWT | Hybrid RAG property search with optional sale/rent filter, Qdrant filters & Redis cache |
 | `GET` | `/api/v1/properties/{property_id}` | Public | Fetch single property by `property_id` (Qdrant scroll → JSON fallback) |
 | `POST` | `/api/v1/chat` | Optional JWT (Rate-limited) | Synchronous LangGraph agent conversation turn |
 | `POST` | `/api/v1/chat/stream` | Optional JWT (Rate-limited) | Streaming SSE `ChatEvent` (`token`, `tool`, `properties`, `done`, `error`) |
@@ -327,9 +328,9 @@ Full request/response models and SSE frame specifications live in [`docs/api-con
 | `GET` | `/api/v1/favorites` | Bearer JWT | List saved user favorites |
 | `POST` | `/api/v1/favorites` | Bearer JWT | Idempotently save/refresh a favorite property (`201`) |
 | `DELETE` | `/api/v1/favorites/{property_id}` | Bearer JWT | Remove favorite (`204`) |
-| `GET` | `/api/v1/stats` | Public | Overall indexed market KPIs, sources, types & top 10 locations (Redis cached) |
-| `GET` | `/api/v1/stats/price` | Public | District price & price/m² distribution (`min`, `max`, `avg`, `median`, `p25`, `p75`) |
-| `POST` | `/api/v1/stats/evaluate` | Public | Fair-value verdict (`fair`, `below_market`, `above_market`, `insufficient_data`) + comparables |
+| `GET` | `/api/v1/stats?transaction_type=sale\|rent` | Public | Sale or monthly-rent market KPIs, sample confidence, freshness and top 10 locations |
+| `GET` | `/api/v1/stats/price?location=...&transaction_type=sale\|rent` | Public | District price and price/m² distribution for one transaction type |
+| `POST` | `/api/v1/stats/evaluate` | Public | Sale or rent fair-value verdict with transaction-matched comparables |
 
 ---
 
@@ -349,7 +350,7 @@ python -m compileall app scripts
 ruff check app tests scripts ../evals
 ruff format --check app tests
 
-# Unit tests (70 tests across auth, search, stats, ingestion, normalization, RAG & agent)
+# Unit tests across auth, search, stats, ingestion, normalization, RAG & agent
 pytest tests/unit -v --cov=app --cov-report=term-missing
 
 # Integration tests (requires live DATABASE_URL; skips cleanly if unreachable)

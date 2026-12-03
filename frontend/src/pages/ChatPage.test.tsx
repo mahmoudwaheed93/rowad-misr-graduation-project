@@ -128,6 +128,7 @@ describe('ChatPage', () => {
     expect(streamSpy.mock.calls[0]?.[0]).toEqual({
       message: 'أريد شقة 3 غرف في التجمع الخامس',
       session_id: expect.stringMatching(/^sess_/),
+      session_token: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
 
     expect(screen.getByText('أريد شقة 3 غرف في التجمع الخامس')).toBeInTheDocument();
@@ -141,6 +142,7 @@ describe('ChatPage', () => {
     });
 
     expect(screen.getByText('البحث في العقارات المتاحة')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('');
 
     await act(async () => {
       capturedOnEvent?.({
@@ -169,6 +171,7 @@ describe('ChatPage', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'إرسال' })).toBeInTheDocument();
     });
+    expect(screen.getByRole('status')).toHaveTextContent('اكتمل رد المستشار العقاري رقم 1.');
 
     expect(
       screen.getByRole('heading', { level: 3, name: 'نتائج مرشحة' })

@@ -59,7 +59,7 @@ def create_interest(
 
     down_payment_egp: float | None = None
     estimated_monthly_egp: float | None = None
-    if prop.price is not None and prop.price > 0:
+    if prop.transaction_type == "sale" and prop.price is not None and prop.price > 0:
         down_payment_egp = round(prop.price * 0.10, 2)
         estimated_monthly_egp = round((prop.price * 0.90) / 96.0, 2)
 
@@ -82,6 +82,8 @@ def create_interest(
         session_id=cleaned_session_id,
         property_id=prop.property_id[:128],
         property_title=(prop.title or prop.property_id)[:300],
+        transaction_type=prop.transaction_type,
+        price_period=prop.price_period,
         location=prop.location[:255] if prop.location else None,
         price_egp=prop.price,
         source=(prop.source or "Unknown")[:64],

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
@@ -18,13 +19,11 @@ logger = logging.getLogger("aqar_ai.stats")
 
 router = APIRouter(prefix="/stats", tags=["Market Stats"])
 
-_MARKET_STATS_CACHE_KEY = "stats:market:v1"
-
-
 @router.get("", response_model=MarketStatsOut)
-def market_stats() -> MarketStatsOut:
+def market_stats(transaction_type: Literal["sale", "rent"] = "sale") -> MarketStatsOut:
     """Return overall indexed real-estate market statistics with Redis caching."""
-    cached = cache_get_json(_MARKET_STATS_CACHE_KEY)
+    cache_key = f"stats:market:v2:{transaction_type}"
+    cached = cache_get_json(cache_key)
     if isinstance(cached, dict):
         try:
             return MarketStatsOut.model_validate(cached)
@@ -32,7 +31,7 @@ def market_stats() -> MarketStatsOut:
             logger.warning("Ignoring malformed cached market stats payload")
 
     try:
-        stats = get_market_stats()
+        stats = get_market_stats(transaction_type=transaction_type)
     except HTTPException:
         raise
     except Exception as exc:
@@ -43,7 +42,7 @@ def market_stats() -> MarketStatsOut:
         ) from exc
 
     cache_set_json(
-        _MARKET_STATS_CACHE_KEY,
+        cache_key,
         stats.model_dump(mode="json"),
         ttl_seconds=settings.CACHE_TTL_SECONDS,
     )
@@ -54,6 +53,7 @@ def market_stats() -> MarketStatsOut:
 def location_price_stats(
     location: str = Query(..., min_length=2, max_length=120),
     property_type: str | None = Query(default=None, max_length=80),
+    transaction_type: Literal["sale", "rent"] = "sale",
 ) -> LocationPriceStatsOut:
     """Return price distribution metrics for an Egyptian location and optional property type."""
     cleaned_location = location.strip()
@@ -62,7 +62,11 @@ def location_price_stats(
     cleaned_type = property_type.strip() if property_type and property_type.strip() else None
 
     try:
-        return get_location_price_stats(cleaned_location, property_type=cleaned_type)
+        return get_location_price_stats(
+            cleaned_location,
+            property_type=cleaned_type,
+            transaction_type=transaction_type,
+        )
     except HTTPException:
         raise
     except Exception as exc:

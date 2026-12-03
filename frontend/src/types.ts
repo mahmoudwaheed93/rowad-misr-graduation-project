@@ -1,8 +1,12 @@
 export type SourceType = 'csv' | 'website';
+export type TransactionType = 'sale' | 'rent' | 'unknown';
+export type PricePeriod = 'one_time' | 'monthly' | 'unknown';
 
 export interface Property {
   property_id: string;
   title: string;
+  transaction_type?: TransactionType;
+  price_period?: PricePeriod;
   property_type?: string | null;
   location?: string | null;
   price?: number | null;
@@ -25,6 +29,7 @@ export interface Property {
 
 export interface SearchRequest {
   query: string;
+  transaction_type?: 'sale' | 'rent' | null;
   min_price?: number | null;
   max_price?: number | null;
   min_bedrooms?: number | null;
@@ -46,6 +51,7 @@ export interface SearchResponse {
 export interface ChatRequest {
   message: string;
   session_id: string;
+  session_token?: string;
 }
 
 export interface ChatToolEventData {
@@ -105,6 +111,8 @@ export interface ChatSessionDetailOut extends ChatSessionOut {
 
 export interface InterestCreateRequest {
   property_id: string;
+  transaction_type?: TransactionType;
+  price_period?: PricePeriod;
   property_title?: string | null;
   location?: string | null;
   price_egp?: number | null;
@@ -134,6 +142,8 @@ export interface InterestOut {
   session_id?: string | null;
   property_id: string;
   property_title: string;
+  transaction_type?: TransactionType;
+  price_period?: PricePeriod;
   location?: string | null;
   price_egp?: number | null;
   source: string;
@@ -225,6 +235,10 @@ export interface LocationStatsSummary {
 
 export interface MarketStatsOut {
   total_properties: number;
+  transaction_type?: 'sale' | 'rent';
+  price_period?: 'one_time' | 'monthly';
+  latest_data_at?: string | null;
+  sample_confidence?: 'insufficient' | 'low' | 'moderate' | 'high';
   avg_price?: number | null;
   median_price?: number | null;
   avg_price_per_sqm?: number | null;
@@ -236,6 +250,10 @@ export interface MarketStatsOut {
 
 export interface LocationPriceStatsOut {
   location: string;
+  transaction_type?: 'sale' | 'rent';
+  price_period?: 'one_time' | 'monthly';
+  latest_data_at?: string | null;
+  sample_confidence?: 'insufficient' | 'low' | 'moderate' | 'high';
   property_type?: string | null;
   count: number;
   min_price?: number | null;
@@ -252,6 +270,7 @@ export interface LocationPriceStatsOut {
 
 export interface EvaluatePropertyRequest {
   location: string;
+  transaction_type?: 'sale' | 'rent';
   area_sqm: number;
   asking_price: number;
   property_type?: string | null;
@@ -262,6 +281,10 @@ export type EvaluateVerdict = 'fair' | 'below_market' | 'above_market' | 'insuff
 
 export interface EvaluatePropertyOut {
   location: string;
+  transaction_type?: 'sale' | 'rent';
+  price_period?: 'one_time' | 'monthly';
+  latest_data_at?: string | null;
+  sample_confidence?: 'insufficient' | 'low' | 'moderate' | 'high';
   area_sqm: number;
   asking_price: number;
   asking_price_per_sqm: number;

@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import re
 import time
 from collections.abc import Iterator, Sequence
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from langchain_core.messages import AIMessageChunk, AnyMessage, HumanMessage
 from pydantic import ValidationError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agent import graph as agent_graph
@@ -43,7 +46,7 @@ from app.agent.tools import (
     search_properties,
 )
 from app.core.config import settings
-from app.db.models import ChatSession
+from app.db.models import ChatMessage, ChatSession
 from app.rag.normalize import normalize_text, parse_budget
 from app.schemas.contract import ChatEvent, Property
 
@@ -57,6 +60,8 @@ _ARABIC_CHAR_RE = re.compile(r"[\u0600-\u06FF]")
 _PROPERTY_ID_RE = re.compile(r"\b([A-Za-z]{2,15}[-_]\d+(?:[-_]\d+)*)\b")
 _PHONE_CANDIDATE_RE = re.compile(r"(?:\+20|0)[\s-]*1[0125](?:[\s-]*\d){8}\b")
 _STRICT_PHONE_RE = re.compile(r"^(?:\+20|0)1[0125][0-9]{8}$")
+_CONTACT_EMAIL_RE = re.compile(r"\b[\w.+%-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_CONTACT_PHONE_RE = re.compile(r"(?:\+?20|0)[\s().-]*1[0125](?:[\s().-]*\d){8}\b")
 _BEDROOMS_RE = re.compile(
     r"\b(\d{1,2})\s*(?:bed(?:room)?s?|br|غرف|غرفه|اوض|اوضه)\b",
     re.IGNORECASE,
@@ -178,18 +183,98 @@ def _enforce_session_ownership(
     db: Session | None,
     session_id: str,
     user_id: UUID | str | None,
-) -> UUID | None:
-    """Validate that an existing owned ChatSession belongs to the current user."""
+    session_token: str | None = None,
+) -> tuple[UUID | None, str]:
+    """Bind chat history to an owner or a guest capability and a server-side checkpoint generation."""
     resolved_user_id = _resolve_user_id(user_id)
-    if db is not None:
+    if db is None:
+        # Without durable ownership data, allow a stateless turn but never resume a stored checkpoint.
+        return resolved_user_id, f"ephemeral:{uuid4().hex}"
+
+    try:
+        existing = db.get(ChatSession, session_id)
+    except SQLAlchemyError:
+        logger.error("Cannot verify chat session ownership while the database is unavailable.")
+        raise
+
+    guest_secret_hash = (
+        hashlib.sha256(session_token.encode("ascii")).hexdigest()
+        if resolved_user_id is None and session_token
+        else None
+    )
+    if existing is None:
+        if resolved_user_id is None and guest_secret_hash is None:
+            raise PermissionError("A guest session token is required to start a chat session")
+        existing = ChatSession(
+            id=session_id,
+            user_id=resolved_user_id,
+            session_secret_hash=guest_secret_hash,
+        )
+        db.add(existing)
         try:
+            db.commit()
+            db.refresh(existing)
+        except IntegrityError:
+            db.rollback()
             existing = db.get(ChatSession, session_id)
-        except SQLAlchemyError as exc:
-            logger.warning("Skipping session ownership DB check (DB unavailable): %s", exc)
-            return resolved_user_id
-        if existing is not None and existing.user_id is not None and existing.user_id != resolved_user_id:
-            raise PermissionError("Session belongs to another user")
-    return resolved_user_id
+            if existing is None:
+                raise
+        except SQLAlchemyError:
+            db.rollback()
+            logger.error("Cannot persist chat session ownership while the database is unavailable.")
+            raise
+
+    if existing.user_id != resolved_user_id:
+        raise PermissionError("Session belongs to another user")
+    if resolved_user_id is None:
+        stored_hash = existing.session_secret_hash or ""
+        supplied_hash = guest_secret_hash or ""
+        if not stored_hash or not supplied_hash or not hmac.compare_digest(stored_hash, supplied_hash):
+            raise PermissionError("Invalid guest session token")
+
+    return resolved_user_id, existing.checkpoint_id
+
+
+def _contains_contact_data(value: Any) -> bool:
+    """Detect contact data recursively so sensitive traces can be suppressed."""
+    if isinstance(value, str):
+        return bool(_CONTACT_EMAIL_RE.search(value) or _CONTACT_PHONE_RE.search(value))
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if str(key).strip().lower() in {"phone", "buyer_phone", "email", "buyer_email"} and child:
+                return True
+            if _contains_contact_data(child):
+                return True
+    elif isinstance(value, (list, tuple, set)):
+        return any(_contains_contact_data(item) for item in value)
+    return False
+
+
+def _session_contains_contact_data(db: Session | None, session_id: str) -> bool:
+    """Return True when this session has stored contact data or could not be checked."""
+    if db is None:
+        return False
+    try:
+        rows = db.execute(
+            select(ChatMessage.content, ChatMessage.tool_calls_json).where(
+                ChatMessage.session_id == session_id
+            )
+        ).all()
+    except SQLAlchemyError as exc:
+        logger.warning(
+            "Suppressing Langfuse trace because session privacy could not be checked (%s).",
+            type(exc).__name__,
+        )
+        return True
+
+    for content, tool_calls in rows:
+        if _contains_contact_data(content) or _contains_contact_data(tool_calls):
+            return True
+        if isinstance(tool_calls, list) and any(
+            isinstance(call, dict) and call.get("name") == "register_interest" for call in tool_calls
+        ):
+            return True
+    return False
 
 
 def _has_configured_llm_or_mock() -> bool:
@@ -337,16 +422,30 @@ def _build_initial_state(message: str, session_id: str, user_id: UUID | None, in
     }
 
 
-def _build_run_config(session_id: str, user_id: UUID | None, intent: str) -> dict[str, Any]:
+def _build_run_config(
+    session_id: str,
+    user_id: UUID | None,
+    intent: str,
+    *,
+    checkpoint_thread_id: str | None = None,
+    db: Session | None = None,
+    user_message: str = "",
+) -> dict[str, Any]:
     config: dict[str, Any] = {
         "recursion_limit": 12,
-        "configurable": {"thread_id": session_id},
+        "configurable": {"thread_id": checkpoint_thread_id or session_id},
     }
-    callback = get_langfuse_callback(
-        session_id=session_id,
-        user_id=str(user_id) if user_id else None,
-        tags=[intent],
-    )
+    sensitive_turn = intent == "register_interest" or _contains_contact_data(user_message)
+    sensitive_history = _session_contains_contact_data(db, session_id)
+    callback = None
+    if not sensitive_turn and not sensitive_history:
+        callback = get_langfuse_callback(
+            session_id=session_id,
+            user_id=str(user_id) if user_id else None,
+            tags=[intent],
+        )
+    else:
+        logger.info("Suppressing Langfuse trace for a session containing contact details.")
     if callback is not None:
         config["callbacks"] = [callback]
     return config
@@ -782,10 +881,13 @@ def run_chat(
     session_id: str,
     user_id: str | None = None,
     db: Session | None = None,
+    session_token: str | None = None,
 ) -> dict[str, Any]:
     """Run one non-streaming conversational turn with grounding, persistence, and fallback."""
     started = time.perf_counter()
-    resolved_user_id = _enforce_session_ownership(db, session_id, user_id)
+    resolved_user_id, checkpoint_thread_id = _enforce_session_ownership(
+        db, session_id, user_id, session_token
+    )
     intent = classify_intent(message)
 
     answer = ""
@@ -796,7 +898,14 @@ def run_chat(
 
     used_fallback = False
     if _has_configured_llm_or_mock():
-        run_config = _build_run_config(session_id, resolved_user_id, intent)
+        run_config = _build_run_config(
+            session_id,
+            resolved_user_id,
+            intent,
+            checkpoint_thread_id=checkpoint_thread_id,
+            db=db,
+            user_message=message,
+        )
         input_state = _build_initial_state(message, session_id, resolved_user_id, intent)
         try:
             agent = _resolve_agent()
@@ -912,6 +1021,7 @@ def _stream_chat_events(
     session_id: str,
     resolved_user_id: UUID | None,
     db: Session | None,
+    checkpoint_thread_id: str,
 ) -> Iterator[ChatEvent]:
     started = time.perf_counter()
     intent = classify_intent(message)
@@ -946,7 +1056,14 @@ def _stream_chat_events(
         )
         return
 
-    run_config = _build_run_config(session_id, resolved_user_id, intent)
+    run_config = _build_run_config(
+        session_id,
+        resolved_user_id,
+        intent,
+        checkpoint_thread_id=checkpoint_thread_id,
+        db=db,
+        user_message=message,
+    )
     input_state = _build_initial_state(message, session_id, resolved_user_id, intent)
 
     streamed_parts: list[str] = []
@@ -1126,12 +1243,16 @@ def stream_chat(
     session_id: str,
     user_id: str | None = None,
     db: Session | None = None,
+    session_token: str | None = None,
 ) -> Iterator[ChatEvent]:
     """Stream Server-Sent Events for one conversational assistant turn."""
-    resolved_user_id = _enforce_session_ownership(db, session_id, user_id)
+    resolved_user_id, checkpoint_thread_id = _enforce_session_ownership(
+        db, session_id, user_id, session_token
+    )
     return _stream_chat_events(
         message=message,
         session_id=session_id,
         resolved_user_id=resolved_user_id,
         db=db,
+        checkpoint_thread_id=checkpoint_thread_id,
     )

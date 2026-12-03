@@ -17,8 +17,8 @@ Aqar-AI (`عقار ذكي`) is a graduation-grade production prototype engineere
 - **Implication:** Operators on CPU-only deployments trade marginal top-k precision gains for sub-second search latency unless GPU acceleration or dedicated inference workers are provisioned.
 
 ### 1.3 Scale Ceiling of In-Process Market Statistics
-- `_load_all_indexed_properties()` in [`backend/app/rag/retrieval.py`](../backend/app/rag/retrieval.py) scrolls up to `limit=5000` unique listings into Python memory to compute `/api/v1/stats`, `/api/v1/stats/price`, and `/api/v1/stats/evaluate` metrics (mitigated via Redis caching `stats:market:v1` for 300s).
-- For multi-hundred-thousand listing catalogs, pre-aggregated SQL materialized views or Qdrant facet aggregations would be needed instead of bounded client-side scrolling.
+- `_load_all_indexed_properties()` in [`backend/app/rag/retrieval.py`](../backend/app/rag/retrieval.py) scrolls all unique listings into Python memory to compute `/api/v1/stats`, `/api/v1/stats/price`, and `/api/v1/stats/evaluate` metrics. A short-lived process cache and Redis API cache reduce repeated work.
+- Reading the complete corpus avoids silently skewed statistics on catalogs larger than 5,000 listings. For multi-hundred-thousand listing catalogs, pre-aggregated SQL materialized views or Qdrant facet aggregations would be needed instead of full client-side scrolling.
 
 ### 1.4 Indicative Installment Calculations Only
 - `calculate_installment` ([`backend/app/agent/tools.py`](../backend/app/agent/tools.py)) and the frontend installment planner (`calculateInstallmentEstimate` in [`frontend/src/components/PropertyCard.tsx`](../frontend/src/components/PropertyCard.tsx)) compute standardized mathematical estimates (`down_payment`, `financed_principal`, `monthly`, `quarterly`, `total_payable` for 0% or fixed-rate amortization).

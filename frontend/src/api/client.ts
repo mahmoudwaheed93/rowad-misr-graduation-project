@@ -341,23 +341,33 @@ export const api = {
     });
   },
 
-  getMarketStats(): Promise<MarketStatsOut> {
-    return request<MarketStatsOut>('/api/v1/stats', { method: 'GET' });
+  getMarketStats(transactionType: 'sale' | 'rent' = 'sale'): Promise<MarketStatsOut> {
+    return request<MarketStatsOut>(`/api/v1/stats?transaction_type=${transactionType}`, { method: 'GET' });
   },
 
   getLocationPriceStats(
-    locationOrParams: string | { location: string; property_type?: string | null },
-    propertyType?: string | null
+    locationOrParams: string | {
+      location: string;
+      property_type?: string | null;
+      transaction_type?: 'sale' | 'rent';
+    },
+    propertyType?: string | null,
+    transactionType: 'sale' | 'rent' = 'sale'
   ): Promise<LocationPriceStatsOut> {
     const location =
       typeof locationOrParams === 'string' ? locationOrParams : locationOrParams.location;
     const resolvedType =
       typeof locationOrParams === 'string' ? propertyType : locationOrParams.property_type;
+    const resolvedTransactionType =
+      typeof locationOrParams === 'string'
+        ? transactionType
+        : locationOrParams.transaction_type ?? 'sale';
 
     const params = new URLSearchParams({ location });
     if (resolvedType) {
       params.set('property_type', resolvedType);
     }
+    params.set('transaction_type', resolvedTransactionType);
     return request<LocationPriceStatsOut>(`/api/v1/stats/price?${params.toString()}`, {
       method: 'GET',
     });

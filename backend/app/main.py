@@ -5,6 +5,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +17,41 @@ from app.core.config import settings
 from app.core.logging import setup_logging
 
 logger = setup_logging(settings.LOG_LEVEL)
+
+_INSECURE_SECRET_VALUES = frozenset(
+    {
+        "",
+        "dev-only-change-me",
+        "change-me",
+        "change-me-use-a-long-random-secret",
+        "changeme",
+        "secret",
+    }
+)
+
+
+def validate_production_settings() -> None:
+    """Reject known placeholder or undersized signing keys in production."""
+    if settings.ENV.strip().lower() != "prod":
+        return
+
+    secret = (settings.JWT_SECRET or "").strip()
+    if (
+        secret.lower() in _INSECURE_SECRET_VALUES
+        or len(secret.encode("utf-8")) < 32
+        or len(set(secret)) < 12
+    ):
+        raise RuntimeError(
+            "JWT_SECRET must be a non-placeholder secret of at least 32 bytes in production"
+        )
+
+    database_password = unquote(urlsplit(settings.DATABASE_URL).password or "")
+    if (
+        database_password.lower() in _INSECURE_SECRET_VALUES
+        or len(database_password.encode("utf-8")) < 32
+        or len(set(database_password)) < 12
+    ):
+        raise RuntimeError("Production DATABASE_URL must use a non-placeholder password of at least 32 bytes")
 
 API_V1_PREFIX = "/api/v1"
 _RESERVED_EXACT_PATHS = frozenset({"api", "health", "ready", "docs", "redoc", "openapi.json"})
@@ -37,8 +73,7 @@ def _resolve_frontend_dist() -> Path | None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Validate production security invariants and log application lifecycle events."""
-    if settings.ENV == "prod" and settings.JWT_SECRET == "dev-only-change-me":
-        raise RuntimeError("JWT_SECRET must be overridden in production")
+    validate_production_settings()
 
     logger.info(
         "application_startup",

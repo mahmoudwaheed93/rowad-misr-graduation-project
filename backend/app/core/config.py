@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:8000,http://localhost:8000"
 
     # Relational Database & Cache
-    DATABASE_URL: str = "postgresql+psycopg://aqar:aqar@localhost:5432/aqar"
+    DATABASE_URL: str = "postgresql+psycopg://aqar@localhost:5432/aqar"
     REDIS_URL: str = "redis://localhost:6379/0"
 
     # Vector Store & Embeddings
@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MIN: int = 1440
     RATE_LIMIT_CHAT_PER_MIN: int = 30
     RATE_LIMIT_AUTH_PER_MIN: int = 20
+    RATE_LIMIT_INTEREST_PER_MIN: int = 10
     CACHE_TTL_SECONDS: int = 300
 
     # Agent Checkpointer & Observability

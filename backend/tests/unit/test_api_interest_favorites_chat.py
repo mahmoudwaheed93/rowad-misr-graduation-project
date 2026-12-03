@@ -10,14 +10,17 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.agent import service as agent_service
 from app.agent import tools as agent_tools
 from app.api.v1 import favorites as favorites_router
+from app.api.v1 import interest as interest_router
 from app.core import redis_client
 from app.core.config import settings
+from app.db.models import ChatMessage, ChatSession
 from app.db.session import Base, get_db
 from app.main import app
 from app.rag import retrieval as retrieval_mod
@@ -262,6 +265,142 @@ def test_interest_overrides_forged_client_metadata_with_real_property(
     assert body["down_payment_egp"] == 1_000_000.0
     assert body["estimated_monthly_egp"] == 93_750.0
     assert body["status"] == "pending"
+
+
+def test_interest_submissions_are_rate_limited_for_anonymous_visitors(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_get_property(monkeypatch, {"PF-101": _make_property(property_id="PF-101")})
+    monkeypatch.setattr(settings, "RATE_LIMIT_INTEREST_PER_MIN", 1)
+
+    payload = {
+        "property_id": "PF-101",
+        "buyer_name": "Anonymous Buyer",
+        "buyer_phone": "01012345678",
+    }
+    first = client.post("/api/v1/interests", json=payload)
+    assert first.status_code == 201, first.text
+
+    limited = client.post("/api/v1/interest", json=payload)
+    assert limited.status_code == 429
+    assert "too many" in limited.json()["detail"].lower()
+
+
+def test_interest_submissions_are_rate_limited_per_authenticated_user(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_get_property(monkeypatch, {"PF-101": _make_property(property_id="PF-101")})
+    monkeypatch.setattr(settings, "RATE_LIMIT_INTEREST_PER_MIN", 2)
+    user = _register_user(client, email="interest-limited@example.com")
+    headers = _auth_headers(user["access_token"])
+    payload = {
+        "property_id": "PF-101",
+        "buyer_name": "Registered Buyer",
+        "buyer_phone": "01012345678",
+    }
+
+    for source_ip in ("203.0.113.1", "203.0.113.2"):
+        response = client.post(
+            "/api/v1/interests",
+            headers={**headers, "X-Real-IP": source_ip},
+            json=payload,
+        )
+        assert response.status_code == 201, response.text
+
+    limited = client.post(
+        "/api/v1/interests",
+        headers={**headers, "X-Real-IP": "203.0.113.3"},
+        json=payload,
+    )
+    assert limited.status_code == 429
+
+
+def test_contact_data_suppresses_langfuse_for_current_and_past_session_turns(
+    db_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    callbacks: list[dict[str, Any]] = []
+
+    def _fake_callback(**kwargs: Any) -> object:
+        callbacks.append(kwargs)
+        return object()
+
+    monkeypatch.setattr(agent_service, "get_langfuse_callback", _fake_callback)
+    with db_session_factory() as db:
+        db.add(ChatSession(id="sess_pii_history", user_id=None))
+        db.add(
+            ChatMessage(
+                session_id="sess_pii_history",
+                role="user",
+                content="You can reach me at 010 1234 5678 or buyer@example.com",
+                tool_calls_json=[],
+            )
+        )
+        db.commit()
+
+        current_pii = agent_service._build_run_config(
+            "sess_current_pii",
+            None,
+            "general",
+            db=db,
+            user_message="My number is +20 10-1234-5678",
+        )
+        lead_request = agent_service._build_run_config(
+            "sess_lead",
+            None,
+            "register_interest",
+            db=db,
+            user_message="Please register my interest in PF-101",
+        )
+        old_pii = agent_service._build_run_config(
+            "sess_pii_history",
+            None,
+            "general",
+            db=db,
+            user_message="Find a flat in Maadi",
+        )
+        safe = agent_service._build_run_config(
+            "sess_safe",
+            None,
+            "search",
+            db=db,
+            user_message="Find a flat in Maadi",
+        )
+
+    assert "callbacks" not in current_pii
+    assert "callbacks" not in lead_request
+    assert "callbacks" not in old_pii
+    assert len(safe["callbacks"]) == 1
+    assert len(callbacks) == 1
+
+
+def test_chat_session_database_error_fails_closed_before_agent_invocation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class UnavailableDatabase:
+        def get(self, *_args: Any, **_kwargs: Any) -> None:
+            raise SQLAlchemyError("database unavailable")
+
+    agent_invoked = False
+
+    def _agent_must_not_run() -> object:
+        nonlocal agent_invoked
+        agent_invoked = True
+        raise AssertionError("agent must not run before session ownership is verified")
+
+    monkeypatch.setattr(agent_service, "_has_configured_llm_or_mock", lambda: True)
+    monkeypatch.setattr(agent_service, "_resolve_agent", _agent_must_not_run)
+
+    with pytest.raises(SQLAlchemyError, match="database unavailable"):
+        agent_service.run_chat(
+            "Find an apartment",
+            "sess_private_unknown",
+            user_id=str(uuid.uuid4()),
+            db=UnavailableDatabase(),  # type: ignore[arg-type]
+        )
+    assert not agent_invoked
 
 
 def test_interest_list_patch_delete_enforce_ownership(
@@ -585,7 +724,11 @@ def test_chat_stream_fallback_emits_sse_frames_without_llm(
 
     resp = client.post(
         "/api/v1/chat/stream",
-        json={"message": "Apartment in New Cairo under 6 million", "session_id": "sess_fb_stream"},
+        json={
+            "message": "Apartment in New Cairo under 6 million",
+            "session_id": "sess_fb_stream",
+            "session_token": "b" * 64,
+        },
     )
     assert resp.status_code == 200
     frames = [ChatEvent.model_validate(frame) for frame in _parse_sse_frames(resp.text)]
@@ -638,6 +781,23 @@ def test_chat_and_sessions_enforce_ownership_across_users(
     user_b = _register_user(client, email="sess_intruder@example.com")
     headers_a = _auth_headers(user_a["access_token"])
     headers_b = _auth_headers(user_b["access_token"])
+
+    # Anonymous sessions remain anonymous; logging in does not transfer their history.
+    guest_session = client.post(
+        "/api/v1/chat",
+        json={
+            "message": "Guest conversation",
+            "session_id": "sess_guest_owner",
+            "session_token": "c" * 64,
+        },
+    )
+    assert guest_session.status_code == 200
+    guest_claim = client.post(
+        "/api/v1/chat",
+        headers=headers_a,
+        json={"message": "Claim guest history", "session_id": "sess_guest_owner"},
+    )
+    assert guest_claim.status_code == 403
 
     # Create session owned by User A
     create_resp = client.post(

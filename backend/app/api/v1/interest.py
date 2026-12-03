@@ -3,11 +3,13 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.deps import get_current_user, get_optional_user
+from app.core.redis_client import check_rate_limit
 from app.db.models import Interest, User
 from app.db.session import get_db
 from app.schemas.contract import InterestCreateRequest, InterestOut, InterestUpdateRequest
@@ -15,7 +17,33 @@ from app.services.interest import InterestError, create_interest
 
 logger = logging.getLogger("aqar_ai.interest")
 
+_RATE_LIMIT_WINDOW_SECONDS = 60
+
 router = APIRouter(tags=["Interests"])
+
+
+def _client_ip(request: Request) -> str:
+    """Use the reverse-proxy supplied client IP, falling back to the socket peer."""
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _enforce_interest_rate_limit(request: Request, user: User | None) -> None:
+    """Bound lead submissions by source IP and, for signed-in users, account."""
+    limit = settings.RATE_LIMIT_INTEREST_PER_MIN
+    keys = [f"interest:ip:{_client_ip(request)}"]
+    if user is not None:
+        keys.append(f"interest:user:{user.id}")
+
+    if not all(check_rate_limit(key, limit, _RATE_LIMIT_WINDOW_SECONDS) for key in keys):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many interest requests. Please try again later.",
+        )
 
 
 def _handle_create_interest(
@@ -52,10 +80,12 @@ def _handle_create_interest(
 @router.post("/interests", response_model=InterestOut, status_code=status.HTTP_201_CREATED)
 def submit_interest(
     body: InterestCreateRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_user),
 ) -> InterestOut:
     """Create a verified buyer interest / viewing request for an indexed property."""
+    _enforce_interest_rate_limit(request, user)
     return _handle_create_interest(body, db, user)
 
 
@@ -67,10 +97,12 @@ def submit_interest(
 )
 def submit_interest_alias(
     body: InterestCreateRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_user),
 ) -> InterestOut:
     """Backward-compatible alias for POST /interests."""
+    _enforce_interest_rate_limit(request, user)
     return _handle_create_interest(body, db, user)
 
 

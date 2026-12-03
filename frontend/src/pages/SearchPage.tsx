@@ -148,6 +148,9 @@ export function SearchPage() {
 
   const [queryInput, setQueryInput] = useState(initialQueryInput);
   const [locationKeyword, setLocationKeyword] = useState(initialLocationInput);
+  const [transactionType, setTransactionType] = useState<'' | 'sale' | 'rent'>(
+    initialRequest.transaction_type ?? ''
+  );
   const [propertyType, setPropertyType] = useState('');
   const [maxPriceMillions, setMaxPriceMillions] = useState('');
   const [minBedrooms, setMinBedrooms] = useState('');
@@ -175,8 +178,8 @@ export function SearchPage() {
   });
 
   const { data: marketStats } = useQuery({
-    queryKey: ['market-stats'],
-    queryFn: () => api.getMarketStats(),
+    queryKey: ['market-stats', transactionType || 'sale'],
+    queryFn: () => api.getMarketStats(transactionType === 'rent' ? 'rent' : 'sale'),
     staleTime: 5 * 60_000,
     retry: 0,
   });
@@ -227,6 +230,7 @@ export function SearchPage() {
 
   const buildRequestFromInputs = (overrides?: {
     location?: string;
+    transactionType?: '' | 'sale' | 'rent';
     propertyType?: string;
     maxPriceMillions?: string;
     minBedrooms?: string;
@@ -243,6 +247,7 @@ export function SearchPage() {
     }
 
     const nextLocation = (overrides?.location ?? locationKeyword).trim();
+    const nextTransactionType = overrides?.transactionType ?? transactionType;
     const nextType = overrides?.propertyType ?? propertyType;
     const nextMaxPriceStr = (overrides?.maxPriceMillions ?? maxPriceMillions).trim();
     const nextMinBedStr = (overrides?.minBedrooms ?? minBedrooms).trim();
@@ -254,10 +259,16 @@ export function SearchPage() {
     if (nextMaxPriceStr !== '') {
       const numericMillions = Number(nextMaxPriceStr);
       if (!Number.isFinite(numericMillions) || numericMillions <= 0) {
-        setFormError('يرجى إدخال قيمة صحيحة للحد الأقصى للسعر بالمليون جنيه.');
+        setFormError(
+          nextTransactionType === 'rent'
+            ? 'يرجى إدخال قيمة صحيحة للحد الأقصى للإيجار الشهري بالجنيه.'
+            : 'يرجى إدخال قيمة صحيحة للحد الأقصى للسعر بالمليون جنيه.'
+        );
         return null;
       }
-      parsedMaxPrice = Math.round(numericMillions * 1_000_000);
+      parsedMaxPrice = Math.round(
+        nextTransactionType === 'rent' ? numericMillions : numericMillions * 1_000_000
+      );
     }
 
     let parsedMinBedrooms: number | undefined;
@@ -284,6 +295,7 @@ export function SearchPage() {
 
     return {
       query: effectiveQuery,
+      transaction_type: nextTransactionType || undefined,
       location_keyword: nextLocation || undefined,
       property_type: nextType || undefined,
       max_price: parsedMaxPrice,
@@ -321,6 +333,7 @@ export function SearchPage() {
 
   const handleRelaxFilters = () => {
     setPropertyType('');
+    setTransactionType('');
     setMaxPriceMillions('');
     setMinBedrooms('');
     setMinArea('');
@@ -328,6 +341,7 @@ export function SearchPage() {
     setFormError(null);
     const req = buildRequestFromInputs({
       propertyType: '',
+      transactionType: '',
       maxPriceMillions: '',
       minBedrooms: '',
       minArea: '',
@@ -341,6 +355,7 @@ export function SearchPage() {
   const handleResetAll = () => {
     setQueryInput('');
     setLocationKeyword('');
+    setTransactionType('');
     setPropertyType('');
     setMaxPriceMillions('');
     setMinBedrooms('');
@@ -379,10 +394,24 @@ export function SearchPage() {
       },
     });
   }
+  if (activeSearch.transaction_type) {
+    activeFilterChips.push({
+      key: 'transaction_type',
+      label: activeSearch.transaction_type === 'rent' ? 'إيجار شهري' : 'شراء',
+      onClear: () => {
+        setTransactionType('');
+        const req = buildRequestFromInputs({ transactionType: '' });
+        if (req) applySearchRequest(req);
+      },
+    });
+  }
   if (activeSearch.max_price != null) {
     activeFilterChips.push({
       key: 'max_price',
-      label: `حتى ${formatNumber(activeSearch.max_price / 1_000_000)} مليون ج.م`,
+      label:
+        activeSearch.transaction_type === 'rent'
+          ? `حتى ${formatNumber(activeSearch.max_price)} ج.م شهرياً`
+          : `حتى ${formatNumber(activeSearch.max_price / 1_000_000)} مليون ج.م`,
       onClear: () => {
         setMaxPriceMillions('');
         const req = buildRequestFromInputs({ maxPriceMillions: '' });
@@ -457,7 +486,9 @@ export function SearchPage() {
           {marketStats && marketStats.total_properties > 0 && (
             <div className="inline-flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#EFECE4] border border-[#E5DFD3] text-xs shrink-0 self-start lg:self-auto">
               <div>
-                <span className="block text-[#78716C]">إجمالي الوحدات المفهرسة</span>
+                <span className="block text-[#78716C]">
+                  {transactionType === 'rent' ? 'وحدات الإيجار المفهرسة' : 'وحدات البيع المفهرسة'}
+                </span>
                 <span className="tabular-nums font-display font-bold text-base text-[#143F3B]">
                   {formatNumber(marketStats.total_properties)} وحدة
                 </span>
@@ -554,6 +585,22 @@ export function SearchPage() {
           {showAdvancedFilters && (
             <div className="pt-4 border-t border-[#E5DFD3] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div className="space-y-1.5">
+                <label htmlFor="filter-transaction-type" className="block text-xs font-semibold text-[#1C1917]">
+                  نوع المعاملة
+                </label>
+                <select
+                  id="filter-transaction-type"
+                  value={transactionType}
+                  onChange={(e) => setTransactionType(e.target.value as '' | 'sale' | 'rent')}
+                  className="aqar-input"
+                >
+                  <option value="">بيع وإيجار</option>
+                  <option value="sale">شراء</option>
+                  <option value="rent">إيجار شهري</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
                 <label htmlFor="filter-location" className="block text-xs font-semibold text-[#1C1917]">
                   المنطقة / الحي
                 </label>
@@ -589,16 +636,16 @@ export function SearchPage() {
 
               <div className="space-y-1.5">
                 <label htmlFor="filter-max-price" className="block text-xs font-semibold text-[#1C1917]">
-                  الحد الأقصى للسعر (مليون ج.م)
+                  {transactionType === 'rent' ? 'الحد الأقصى للإيجار الشهري (ج.م)' : 'الحد الأقصى للسعر (مليون ج.م)'}
                 </label>
                 <input
                   id="filter-max-price"
                   type="number"
-                  min="0.1"
-                  step="0.5"
+                  min={transactionType === 'rent' ? '50000' : '0.1'}
+                  step={transactionType === 'rent' ? '5000' : '0.5'}
                   value={maxPriceMillions}
                   onChange={(e) => setMaxPriceMillions(e.target.value)}
-                  placeholder="بدون حد أقصى"
+                  placeholder={transactionType === 'rent' ? 'ج.م شهرياً' : 'بدون حد أقصى'}
                   className="aqar-input tabular-nums"
                 />
               </div>

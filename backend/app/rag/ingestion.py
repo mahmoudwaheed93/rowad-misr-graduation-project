@@ -223,8 +223,33 @@ def normalize_row(row: Any, idx: int, source_file: str | None = None) -> dict[st
     property_id = raw_id or f"gen_{prefix}_{idx}"
 
     title = _clean_text(_first(row, "title", "name", "headline"), default="Property Listing")
-    property_type = _clean_text(_first(row, "property_type", "type", "unit_type", "category")) or None
+    # `category` in the source dataset is the transaction category (buy/rent), not unit type.
+    property_type = _clean_text(_first(row, "property_type", "type", "unit_type")) or None
     location = _extract_location(row)
+
+    transaction_tokens = normalize_text(
+        " ".join(
+            _clean_text(_first(row, key))
+            for key in ("category", "offering_type", "transaction_type", "deal_type")
+            if _clean_text(_first(row, key))
+        )
+    )
+    if re.search(r"\b(rent|rental|lease|monthly)\b|إيجار|ايجار|للايجار", transaction_tokens):
+        transaction_type = "rent"
+    elif re.search(r"\b(buy|sale|sell)\b|للبيع|بيع", transaction_tokens):
+        transaction_type = "sale"
+    else:
+        transaction_type = "unknown"
+
+    raw_price_period = normalize_text(_clean_text(_first(row, "price_period", "payment_period")))
+    if raw_price_period in {"monthly", "month", "per month", "monthly rent"}:
+        price_period = "monthly"
+    elif raw_price_period in {"sell", "sale", "total", "one time", "one-time"} or (
+        not raw_price_period and transaction_type == "sale"
+    ):
+        price_period = "one_time"
+    else:
+        price_period = "unknown"
 
     price = _clean_number(_first(row, "price", "price_egp", "amount", "total_price"))
     area_sqm = _clean_number(_first(row, "area_sqm", "area_value", "area", "size", "sqm", "built_up_area"))
@@ -247,6 +272,8 @@ def normalize_row(row: Any, idx: int, source_file: str | None = None) -> dict[st
     return {
         "property_id": property_id,
         "title": title,
+        "transaction_type": transaction_type,
+        "price_period": price_period,
         "property_type": property_type,
         "location": location,
         "price": price,
@@ -261,6 +288,7 @@ def normalize_row(row: Any, idx: int, source_file: str | None = None) -> dict[st
         "source_type": source_type,
         "source_file": resolved_source_file,
         "price_per_sqm": price_per_sqm,
+        "scraped_at": _clean_text(_first(row, "scraped_at")) or None,
     }
 
 
@@ -271,11 +299,24 @@ def to_text(m: dict[str, Any]) -> str:
 
     lines = [
         f"Title: {m.get('title') or 'Property Listing'}",
+        f"Transaction: {m.get('transaction_type')}" if m.get("transaction_type") != "unknown" else "",
         f"Source: {m.get('source')}" if m.get("source") else "",
         f"Type: {m.get('property_type')}" if m.get("property_type") else "",
         f"Location: {m.get('location')}" if m.get("location") else "",
-        f"Price: {m['price']:,.0f} EGP" if m.get("price") is not None else "",
-        f"Price per sqm: {m['price_per_sqm']:,.0f} EGP/sqm" if m.get("price_per_sqm") is not None else "",
+        (
+            f"Price: {m['price']:,.0f} EGP/month"
+            if m.get("price") is not None and m.get("price_period") == "monthly"
+            else f"Price: {m['price']:,.0f} EGP"
+            if m.get("price") is not None and m.get("price_period") == "one_time"
+            else ""
+        ),
+        (
+            f"Price per sqm: {m['price_per_sqm']:,.0f} EGP/sqm/month"
+            if m.get("price_per_sqm") is not None and m.get("price_period") == "monthly"
+            else f"Price per sqm: {m['price_per_sqm']:,.0f} EGP/sqm"
+            if m.get("price_per_sqm") is not None and m.get("price_period") == "one_time"
+            else ""
+        ),
         f"Area: {m['area_sqm']:g} sqm" if m.get("area_sqm") is not None else "",
         f"Bedrooms: {m['bedrooms']}" if m.get("bedrooms") is not None else "",
         f"Bathrooms: {m['bathrooms']}" if m.get("bathrooms") is not None else "",

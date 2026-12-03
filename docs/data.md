@@ -78,6 +78,7 @@ Real-estate queries and raw portal CSV rows mix Modern Standard Arabic, Egyptian
 - Accepts heterogeneous CSV column names via `_first()` (e.g., `price` / `price_egp` / `amount` / `total_price`; `area_sqm` / `area_value` / `area` / `size` / `sqm` / `built_up_area`; `detail_url` / `url` / `link` / `listing_url`).
 - `_clean_number()` parses Arabic digits, multipliers (`مليون`, `الف`, `m`, `k`), and maps `"Studio"` / `"استوديو"` / `"استديو"` bedrooms to `0`.
 - `_parse_amenities()` parses JSON arrays, Python literal lists, or delimited strings (`,`, `;`, `|`, `•`, `\n`) with case-insensitive deduplication.
+- Separates `transaction_type` (`sale`, `rent`, `unknown`) from `property_type`; it derives deal type from `category`, `offering_type`, and related source fields, and never treats a buy/rent category as a building type. Sale prices use `price_period="one_time"`; rents use `price_period="monthly"`.
 - Computes `price_per_sqm = round(price / area_sqm, 2)` when both values are positive.
 
 ### Quality & Rejection Filters
@@ -172,6 +173,8 @@ python scripts/bootstrap.py --dataset waddahali/real-estate-listings --rebuild -
 # Or using an already-downloaded raw CSV:
 python scripts/bootstrap.py --skip-download --rebuild --recreate
 ```
+
+After upgrading to a version that adds transaction type or price cadence metadata, run a full rebuild/reindex once. Existing Qdrant payloads do not contain these fields, so sale/rent filters and market statistics remain incomplete until reindexed. Run the database migration as well (`alembic upgrade head`) to add interest price fields and chat-session checkpoint/capability fields. A downgrade is blocked while active sessions use rotated checkpoint IDs; delete those sessions first so the checkpointer state is removed safely.
 
 ---
 

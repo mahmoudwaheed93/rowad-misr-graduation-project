@@ -101,12 +101,20 @@ const QUICK_PROMPTS: QuickPrompt[] = [
   },
 ];
 
-function generateSessionId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `sess_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+function generateSecureHex(byteLength: number): string {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Secure browser randomness is required for chat sessions.');
   }
-  const randomPart = Math.random().toString(36).slice(2, 10);
-  return `sess_${Date.now().toString(36)}_${randomPart}`;
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function generateSessionId(): string {
+  return `sess_${generateSecureHex(16)}`;
+}
+
+function generateSessionToken(): string {
+  return generateSecureHex(32);
 }
 
 function createLocalMessageId(prefix: string): string {
@@ -173,7 +181,9 @@ export function ChatPage() {
   const isAuthenticated = Boolean(token && user);
 
   const [sessionId, setSessionId] = useState<string>(() => generateSessionId());
+  const [sessionToken, setSessionToken] = useState<string>(() => generateSessionToken());
   const [messages, setMessages] = useState<UiChatMessage[]>([]);
+  const [completedResponseCount, setCompletedResponseCount] = useState(0);
   const [input, setInput] = useState<string>(() => {
     const initial = searchParams.get('prompt') ?? searchParams.get('q') ?? '';
     return initial.trim();
@@ -205,6 +215,7 @@ export function ChatPage() {
         abortControllerRef.current = null;
         setIsStreaming(false);
         setSessionId(generateSessionId());
+        setSessionToken(generateSessionToken());
         setMessages([]);
         setGlobalError(null);
       }
@@ -234,6 +245,7 @@ export function ChatPage() {
     abortControllerRef.current = null;
     setIsStreaming(false);
     setSessionId(generateSessionId());
+    setSessionToken(generateSessionToken());
     setMessages([]);
     setGlobalError(null);
     setMobileSessionsOpen(false);
@@ -251,6 +263,7 @@ export function ChatPage() {
     try {
       const detail = await api.getSession(targetId);
       setSessionId(detail.id);
+      setSessionToken('');
       setMessages(mapPersistedMessages(detail.messages));
       setMobileSessionsOpen(false);
     } catch (err) {
@@ -325,6 +338,8 @@ export function ChatPage() {
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    let receivedDoneEvent = false;
+    let receivedErrorEvent = false;
 
     const updateAssistant = (updater: (msg: UiChatMessage) => UiChatMessage) => {
       setMessages((prev) =>
@@ -390,6 +405,8 @@ export function ChatPage() {
           break;
         }
         case 'done': {
+          receivedDoneEvent = true;
+          setCompletedResponseCount((count) => count + 1);
           updateAssistant((msg) => ({
             ...msg,
             isStreaming: false,
@@ -398,6 +415,7 @@ export function ChatPage() {
           break;
         }
         case 'error': {
+          receivedErrorEvent = true;
           const detail =
             event.data?.detail || 'حدث خطأ أثناء معالجة الطلب من المساعد الذكي.';
           updateAssistant((msg) => ({
@@ -416,6 +434,7 @@ export function ChatPage() {
         {
           message: trimmed,
           session_id: sessionId,
+          session_token: sessionToken || undefined,
         },
         handleStreamEvent,
         controller.signal
@@ -426,6 +445,9 @@ export function ChatPage() {
         isStreaming: false,
         tools: finalizeTools(msg.tools),
       }));
+      if (!receivedDoneEvent && !receivedErrorEvent) {
+        setCompletedResponseCount((count) => count + 1);
+      }
 
       if (isAuthenticated) {
         void queryClient.invalidateQueries({ queryKey: ['chat-sessions'] });
@@ -667,6 +689,11 @@ export function ChatPage() {
           aria-label="مساحة المحادثة"
           className="aqar-card flex flex-col min-h-[620px] lg:h-[calc(100vh-220px)] overflow-hidden"
         >
+          <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {completedResponseCount > 0
+              ? `اكتمل رد المستشار العقاري رقم ${completedResponseCount}.`
+              : ''}
+          </div>
           {/* Thread Body */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#FAF8F4]/60">
             {messages.length === 0 ? (

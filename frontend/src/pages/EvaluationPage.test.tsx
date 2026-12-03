@@ -74,6 +74,8 @@ function makeMarketStats(overrides: Partial<MarketStatsOut> = {}): MarketStatsOu
 function makeEvaluation(overrides: Partial<EvaluatePropertyOut> = {}): EvaluatePropertyOut {
   return {
     location: 'التجمع الخامس',
+    transaction_type: 'sale',
+    price_period: 'one_time',
     area_sqm: 160,
     asking_price: 6_400_000,
     asking_price_per_sqm: 40_000,
@@ -201,11 +203,12 @@ describe('EvaluationPage', () => {
     await user.click(screen.getByRole('button', { name: 'احسب التقييم العادل' }));
 
     await waitFor(() => {
-      expect(screen.getByText('نتيجة تقييم السعر العادل')).toBeInTheDocument();
+      expect(screen.getByText('نتيجة تقييم سعر البيع')).toBeInTheDocument();
     });
 
     expect(evalSpy).toHaveBeenCalledWith({
       location: 'التجمع الخامس',
+      transaction_type: 'sale',
       area_sqm: 160,
       asking_price: 7_200_000,
       property_type: 'Apartment',
@@ -214,6 +217,7 @@ describe('EvaluationPage', () => {
     expect(locSpy).toHaveBeenCalledWith({
       location: 'التجمع الخامس',
       property_type: 'Apartment',
+      transaction_type: 'sale',
     });
 
     expect(screen.getByText('أعلى من متوسط السوق')).toBeInTheDocument();

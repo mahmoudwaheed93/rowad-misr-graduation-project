@@ -14,6 +14,8 @@ class Property(BaseModel):
 
     property_id: str
     title: str
+    transaction_type: Literal["sale", "rent", "unknown"] = "unknown"
+    price_period: Literal["one_time", "monthly", "unknown"] = "unknown"
     property_type: str | None = None
     location: str | None = None
     price: float | None = None
@@ -55,6 +57,7 @@ class SearchRequest(BaseModel):
     """Property search filter request across Qdrant and optional live portals."""
 
     query: str = Field(min_length=2, max_length=500)
+    transaction_type: Literal["sale", "rent"] | None = None
     min_price: float | None = Field(default=None, ge=0)
     max_price: float | None = Field(default=None, ge=0)
     min_bedrooms: int | None = Field(default=None, ge=0, le=50)
@@ -86,6 +89,7 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=1500)
     session_id: str = Field(pattern=r"^[A-Za-z0-9_-]{6,64}$")
+    session_token: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class ChatEvent(BaseModel):
@@ -145,6 +149,8 @@ class InterestCreateRequest(BaseModel):
     """Buyer interest / viewing inquiry payload replacing legacy file-based orders."""
 
     property_id: str = Field(min_length=1, max_length=128)
+    transaction_type: Literal["sale", "rent", "unknown"] = "unknown"
+    price_period: Literal["one_time", "monthly", "unknown"] = "unknown"
     property_title: str | None = Field(default=None, max_length=300)
     location: str | None = Field(default=None, max_length=255)
     price_egp: float | None = Field(default=None, ge=0)
@@ -178,6 +184,8 @@ class InterestOut(BaseModel):
     session_id: str | None = None
     property_id: str
     property_title: str
+    transaction_type: Literal["sale", "rent", "unknown"] = "unknown"
+    price_period: Literal["one_time", "monthly", "unknown"] = "unknown"
     location: str | None = None
     price_egp: float | None = None
     source: str = "Unknown"
@@ -291,6 +299,9 @@ class MarketStatsOut(BaseModel):
     """Overall indexed property dataset statistics."""
 
     total_properties: int = 0
+    transaction_type: Literal["sale", "rent"] = "sale"
+    price_period: Literal["one_time", "monthly"] = "one_time"
+    latest_data_at: datetime | None = None
     avg_price: float | None = None
     median_price: float | None = None
     avg_price_per_sqm: float | None = None
@@ -304,6 +315,10 @@ class LocationPriceStatsOut(BaseModel):
     """Detailed price distribution for a queried Egyptian location."""
 
     location: str
+    transaction_type: Literal["sale", "rent"] = "sale"
+    price_period: Literal["one_time", "monthly"] = "one_time"
+    latest_data_at: datetime | None = None
+    sample_confidence: Literal["insufficient", "low", "moderate", "high"] = "insufficient"
     property_type: str | None = None
     count: int = 0
     min_price: float | None = None
@@ -322,6 +337,7 @@ class EvaluatePropertyRequest(BaseModel):
     """Input to evaluate whether an asking price is fair for a district."""
 
     location: str = Field(min_length=2, max_length=120)
+    transaction_type: Literal["sale", "rent"] = "sale"
     area_sqm: float = Field(gt=10, le=50000)
     asking_price: float = Field(gt=10000)
     property_type: str | None = Field(default=None, max_length=80)
@@ -332,6 +348,10 @@ class EvaluatePropertyOut(BaseModel):
     """Objective fair-value property assessment derived from real indexed listings."""
 
     location: str
+    transaction_type: Literal["sale", "rent"] = "sale"
+    price_period: Literal["one_time", "monthly"] = "one_time"
+    latest_data_at: datetime | None = None
+    sample_confidence: Literal["insufficient", "low", "moderate", "high"] = "insufficient"
     area_sqm: float
     asking_price: float
     asking_price_per_sqm: float

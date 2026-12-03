@@ -184,6 +184,15 @@ def close_checkpointer() -> None:
         get_checkpointer.cache_clear()
 
 
+def delete_chat_checkpoint(thread_id: str) -> None:
+    """Remove all graph state associated with a deleted chat session."""
+    saver = get_checkpointer()
+    delete_thread = getattr(saver, "delete_thread", None)
+    if not callable(delete_thread):
+        raise RuntimeError("The configured LangGraph checkpointer cannot delete threads")
+    delete_thread(thread_id)
+
+
 atexit.register(close_checkpointer)
 
 
@@ -218,22 +227,12 @@ def persist_chat_turn(
         resolved_user_id = user_id if isinstance(user_id, UUID) else UUID(str(user_id))
 
     existing = db.get(ChatSession, session_id)
-    if existing is not None:
-        if existing.user_id is not None and existing.user_id != resolved_user_id:
-            raise PermissionError("Session belongs to another user")
-        now = datetime.now(UTC)
-        existing.updated_at = now
-    else:
-        now = datetime.now(UTC)
-        chat_session = ChatSession(
-            id=session_id,
-            user_id=resolved_user_id,
-            title=_build_session_title(user_message),
-            created_at=now,
-            updated_at=now,
-        )
-        db.add(chat_session)
-        db.flush()
+    if existing is None:
+        raise PermissionError("Chat session no longer exists")
+    if existing.user_id != resolved_user_id:
+        raise PermissionError("Session belongs to another user")
+    now = datetime.now(UTC)
+    existing.updated_at = now
 
     safe_properties = _normalize_json_records(properties)
     safe_tool_calls = _normalize_json_records(tool_calls)

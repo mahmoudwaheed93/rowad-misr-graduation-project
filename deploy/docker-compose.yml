@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: aqar
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aqar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
       POSTGRES_DB: aqar
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -51,7 +51,7 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://aqar:${POSTGRES_PASSWORD:-aqar}@postgres:5432/aqar
+      DATABASE_URL: postgresql+psycopg://aqar:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/aqar
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
       RAW_CSV_PATH: /data/raw/properties.csv

@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from app.rag.chunking import chunk_text, load_property_documents
-from app.rag.ingestion import _clean_number, _parse_amenities, detect_source, ingest_all_sources
+from app.rag.ingestion import _clean_number, _parse_amenities, detect_source, ingest_all_sources, normalize_row
 
 
 def test_clean_number_and_parse_amenities_helpers() -> None:
@@ -30,6 +30,45 @@ def test_detect_source_from_url_and_source_columns() -> None:
     assert detect_source({"link": "https://aqarmap.com.eg/en/listing/9"}) == "Aqarmap"
     assert detect_source({"source": "Nawy"}) == "Nawy"
     assert detect_source({"title": "Plain CSV row"}) == "Property Finder"
+
+
+def test_normalize_row_keeps_sale_and_monthly_rent_units_separate() -> None:
+    sale = normalize_row(
+        {
+            "listing_id": "SALE-1",
+            "title": "Sale apartment",
+            "category": "buy",
+            "offering_type": "Residential for Sale",
+            "price_period": "sell",
+            "property_type": "Apartment",
+            "location_full": "New Cairo",
+            "price_egp": 6_000_000,
+            "area_value": 150,
+        },
+        1,
+    )
+    rent = normalize_row(
+        {
+            "listing_id": "RENT-1",
+            "title": "Rent apartment",
+            "category": "rent",
+            "offering_type": "Residential for Rent",
+            "price_period": "monthly",
+            "property_type": "Apartment",
+            "location_full": "New Cairo",
+            "price_egp": 100_000,
+            "area_value": 100,
+        },
+        2,
+    )
+
+    assert sale["transaction_type"] == "sale"
+    assert sale["price_period"] == "one_time"
+    assert sale["price_per_sqm"] == 40_000
+    assert rent["transaction_type"] == "rent"
+    assert rent["price_period"] == "monthly"
+    assert rent["price_per_sqm"] == 1_000
+    assert rent["property_type"] == "Apartment"
 
 
 def test_ingest_all_sources_missing_csv_raises(tmp_path: Path) -> None:

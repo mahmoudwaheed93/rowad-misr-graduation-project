@@ -199,9 +199,11 @@ function PropertyDetailsContent({ property }: { property: Property }) {
   const [installmentYears, setInstallmentYears] = useState(8);
 
   const locationToQuery = property.location?.trim() ?? '';
+  const transactionType = property.transaction_type === 'rent' ? 'rent' : 'sale';
   const { data: locationStats, isLoading: statsLoading } = useQuery({
-    queryKey: ['location-price-stats', locationToQuery],
-    queryFn: () => api.getLocationPriceStats(locationToQuery),
+    queryKey: ['location-price-stats', locationToQuery, transactionType],
+    queryFn: () =>
+      api.getLocationPriceStats({ location: locationToQuery, transaction_type: transactionType }),
     enabled: locationToQuery.length >= 2,
     staleTime: 5 * 60_000,
     retry: 0,
@@ -211,11 +213,11 @@ function PropertyDetailsContent({ property }: { property: Property }) {
   const effectivePpsqm = getEffectivePricePerSqm(property);
   const bedroomsLabel = formatBedroomsLabel(property.bedrooms);
   const bathroomsLabel = formatBathroomsLabel(property.bathrooms);
-  const installment = calculateInstallmentEstimate(
-    property.price,
-    downPaymentPercent,
-    installmentYears
-  );
+  const installment =
+    property.transaction_type === 'sale' && property.price_period !== 'monthly'
+      ? calculateInstallmentEstimate(property.price, downPaymentPercent, installmentYears)
+      : null;
+  const monthlyPrice = property.price_period === 'monthly';
 
   return (
     <div className={compareCount > 0 ? 'space-y-6 pb-28' : 'space-y-6'}>
@@ -338,16 +340,22 @@ function PropertyDetailsContent({ property }: { property: Property }) {
         {/* Key Metrics Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
           <div className="bg-[#F7F5F0] border border-[#E5DFD3] rounded-2xl p-4 col-span-2 md:col-span-1">
-            <span className="block text-xs text-[#78716C] mb-1">السعر المعلن</span>
+            <span className="block text-xs text-[#78716C] mb-1">
+              {monthlyPrice ? 'الإيجار الشهري المعلن' : 'السعر المعلن'}
+            </span>
             <span className="tabular-nums font-display font-bold text-xl sm:text-2xl text-[#143F3B]">
-              {formatPrice(property.price)}
+              {formatPrice(property.price)}{monthlyPrice ? ' / شهر' : ''}
             </span>
           </div>
 
           <div className="bg-[#FFFFFF] border border-[#E5DFD3] rounded-2xl p-4">
-            <span className="block text-xs text-[#78716C] mb-1">سعر المتر</span>
+            <span className="block text-xs text-[#78716C] mb-1">
+              {monthlyPrice ? 'إيجار المتر الشهري' : 'سعر المتر'}
+            </span>
             <span className="tabular-nums font-display font-bold text-base text-[#1C1917]">
-              {effectivePpsqm !== null ? formatPricePerSqm(effectivePpsqm) : 'غير محدد'}
+              {effectivePpsqm !== null
+                ? `${formatPricePerSqm(effectivePpsqm)}${monthlyPrice ? ' / شهر' : ''}`
+                : 'غير محدد'}
             </span>
           </div>
 
@@ -557,6 +565,10 @@ function PropertyDetailsContent({ property }: { property: Property }) {
                   تنويه: هذه الحاسبة استرشادية وتفترض أقساطاً شهرية متساوية بدون احتساب فوائد بنكية أو دفعات استلام؛ يرجى مراجعة جدول السداد الرسمي للمطور أو البائع.
                 </p>
               </>
+            ) : monthlyPrice ? (
+              <p className="text-sm text-[#78716C]">
+                السعر إيجار شهري؛ حاسبة مقدم الشراء والتقسيط لا تنطبق على هذا العقار.
+              </p>
             ) : (
               <p className="text-sm text-[#78716C]">
                 حاسبة التقسيط غير متاحة لأن السعر غير محدد في الإعلان.
@@ -618,7 +630,9 @@ function PropertyDetailsContent({ property }: { property: Property }) {
             paymentPlan={
               installment
                 ? `مقدم ${downPaymentPercent}% / تقسيط ${installmentYears} سنوات`
-                : property.payment_method ?? null
+                : monthlyPrice
+                  ? 'استفسار عن إيجار شهري ومعاينة'
+                  : property.payment_method ?? null
             }
           />
         </aside>

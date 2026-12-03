@@ -44,10 +44,10 @@ flowchart TD
 | Layer | Implementation | Key Responsibilities |
 |---|---|---|
 | **Frontend SPA** | [`frontend/src/App.tsx`](../frontend/src/App.tsx), [`frontend/src/api/client.ts`](../frontend/src/api/client.ts) | Arabic-first RTL UI across 7 routes (`/`, `/chat`, `/properties/:id`, `/compare`, `/favorites`, `/evaluate`, `/auth`); consumes typed JSON APIs and parses SSE `ChatEvent` frames via `ReadableStream`. |
-| **API Gateway** | [`backend/app/main.py`](../backend/app/main.py) | Registers `/health`, `/ready`, and `/api/v1/*` routers; enforces `JWT_SECRET` override in `ENV=prod`; injects `X-Request-ID`; emits structured JSON logs; serves built `frontend/dist/` when present. |
+| **API Gateway** | [`backend/app/main.py`](../backend/app/main.py) | Registers `/health`, `/ready`, and `/api/v1/*` routers; rejects placeholder or undersized `JWT_SECRET` values in `ENV=prod`; injects `X-Request-ID`; emits structured JSON logs; serves built `frontend/dist/` when present. |
 | **Relational DB** | [`backend/app/db/models.py`](../backend/app/db/models.py), [`backend/alembic/versions/0001_init_tables.py`](../backend/alembic/versions/0001_init_tables.py) | Authoritative storage for `users`, `chat_sessions`, `chat_messages`, `favorites`, and `interests`. |
 | **Vector Store** | [`backend/app/rag/vector_store.py`](../backend/app/rag/vector_store.py), [`backend/app/rag/retrieval.py`](../backend/app/rag/retrieval.py) | Hybrid dense (`intfloat/multilingual-e5-small`, 384-dim cosine) + sparse (`Qdrant/bm25`) search with strict metadata payload indexes and optional CrossEncoder reranking. |
-| **Cache & Limiter** | [`backend/app/core/redis_client.py`](../backend/app/core/redis_client.py) | Caches search & market stats payloads (`CACHE_TTL_SECONDS=300`) and enforces per-IP/per-user rate limits with graceful in-memory fallback. |
+| **Cache & Limiter** | [`backend/app/core/redis_client.py`](../backend/app/core/redis_client.py) | Caches search and transaction-specific market stats (`CACHE_TTL_SECONDS=300`) and enforces per-IP/per-user auth, chat, and buyer-interest rate limits with graceful in-memory fallback. |
 
 ---
 
@@ -127,7 +127,8 @@ Aqar-AI maintains **two complementary persistence layers** for conversations:
 
 ### A. LangGraph Graph State Checkpointer ([`backend/app/agent/memory.py`](../backend/app/agent/memory.py))
 
-`get_checkpointer()` initializes the checkpoint backend in strict priority order, keyed by `configurable.thread_id = session_id`:
+`get_checkpointer()` initializes the checkpoint backend in strict priority order, keyed by the server-generated `ChatSession.checkpoint_id`. Existing authenticated sessions retain their original checkpoint key during migration; deleted and recreated sessions get a new key.
+Deleting an owned session calls the checkpointer's `delete_thread()` before removing its relational rows. Migration downgrade is refused while any active session has a rotated checkpoint key, avoiding silent loss of agent continuity.
 
 ```mermaid
 flowchart TD
@@ -145,7 +146,7 @@ flowchart TD
 Independent of the LangGraph checkpoint binary blobs, `persist_chat_turn()` writes structured conversation turns to PostgreSQL:
 - `chat_sessions`: `id` (`VARCHAR(64)`), `user_id` (`UUID`, nullable for anonymous sessions, `ON DELETE SET NULL`), `title` (first 60 characters of the initial user prompt), `created_at`, `updated_at`.
 - `chat_messages`: `id` (`UUID`), `session_id` (`FK -> chat_sessions.id ON DELETE CASCADE`), `role` (`user`/`assistant`), `content`, `properties_json` (`JSONB`), `tool_calls_json` (`JSONB`), `created_at`.
-- **Ownership Enforcement:** `_enforce_session_ownership()` and `persist_chat_turn()` verify that if an existing `ChatSession` has a non-null `user_id`, only the owning user may read, append to, or delete that session (`403 Forbidden` / `404 Not Found`).
+- **Ownership Enforcement:** `_enforce_session_ownership()` binds registered sessions to their JWT user and guest sessions to a random capability whose hash is stored in `chat_sessions`. Checkpoint generations rotate when a row is recreated, so deleted sessions cannot resume old checkpoint state.
 
 ---
 
@@ -155,8 +156,8 @@ Implemented in [`backend/app/core/redis_client.py`](../backend/app/core/redis_cl
 
 | Feature | Redis Key Pattern | TTL / Window | Fallback When Redis Unavailable |
 |---|---|---|---|
-| **Search Cache** | `search:v1:<sha256(normalized SearchRequest)>` | `CACHE_TTL_SECONDS` (default `300s`, skipped if `include_live=true`) | Cache miss (`cached=false`); live Qdrant query runs |
-| **Market Stats Cache** | `stats:market:v1` | `CACHE_TTL_SECONDS` (default `300s`) | Recomputed via `_load_all_indexed_properties()` |
+| **Search Cache** | `search:v2:<sha256(normalized SearchRequest)>` | `CACHE_TTL_SECONDS` (default `300s`, skipped if `include_live=true`) | Cache miss (`cached=false`); live Qdrant query runs |
+| **Market Stats Cache** | `stats:market:v2:<transaction_type>` | `CACHE_TTL_SECONDS` (default `300s`) | Recomputed from the full deduplicated listing corpus |
 | **Auth Rate Limit** | `rl:auth:<client_ip>:<bucket>` | Fixed 60s window, `RATE_LIMIT_AUTH_PER_MIN` (default `20/min`) | Thread-safe in-memory `deque` sliding window (bounded at 4,096 buckets) |
 | **Chat Rate Limit** | `rl:chat:user:<uuid>:<bucket>` or `rl:chat:ip:<ip>:<bucket>` | Fixed 60s window, `RATE_LIMIT_CHAT_PER_MIN` (default `30/min`) | Thread-safe in-memory `deque` sliding window |
 
@@ -167,7 +168,7 @@ Implemented in [`backend/app/core/redis_client.py`](../backend/app/core/redis_cl
 - **Authentication & Password Hashing ([`backend/app/core/security.py`](../backend/app/core/security.py)):**
   - Passwords hashed with **Argon2id** (`argon2.PasswordHasher()`).
   - Stateless **HS256 JWT** access tokens (`sub`, `iat`, `exp`, `type="access"`), expiring after `JWT_EXPIRE_MIN` (default `1440` min / 24h).
-  - Production startup invariant in [`backend/app/main.py`](../backend/app/main.py): refuses to boot (`RuntimeError`) if `ENV == "prod"` and `JWT_SECRET == "dev-only-change-me"`.
+  - Production startup invariants in [`backend/app/main.py`](../backend/app/main.py): refuses to boot (`RuntimeError`) when `JWT_SECRET` or the PostgreSQL password is a known placeholder, shorter than 32 bytes, or obviously low-diversity. Docker Compose also requires `POSTGRES_PASSWORD` instead of supplying a shared default.
 - **Untrusted Content & Frontend XSS Protection:**
   - Scraped/CSV listing descriptions and titles pass through `sanitize_untrusted_text()` (stripping `<script>`, `<style>`, `<iframe>`, HTML tags, control characters, and LLM delimiter tokens like `<|im_start|>`, `[INST]`, `<<SYS>>`).
   - Frontend [`MarkdownText.tsx`](../frontend/src/components/MarkdownText.tsx) renders safe React nodes without `dangerouslySetInnerHTML`, and `safeHttpUrl()` permits only `http:` / `https:` links.
@@ -177,4 +178,4 @@ Implemented in [`backend/app/core/redis_client.py`](../backend/app/core/redis_cl
   - [`deploy/Caddyfile`](../deploy/Caddyfile) sets security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`), strips `Server`, and configures `flush_interval -1` on `/api/v1/chat/stream` so SSE tokens flush unbuffered without proxy buffering.
 - **Structured Observability ([`backend/app/core/logging.py`](../backend/app/core/logging.py), [`backend/app/agent/observability.py`](../backend/app/agent/observability.py)):**
   - Every HTTP request gets an `X-Request-ID` correlation header and emits a JSON `http_request` log with `rid`, `method`, `path`, `status`, and `ms`.
-  - Every agent turn emits an `agent_run` JSON event with `session_id`, `intent`, `tools`, `latency_ms`, `property_count`, `warnings`, and `warning_count`, and attaches a Langfuse `CallbackHandler` when `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are configured.
+  - Every agent turn emits an `agent_run` JSON event with `session_id`, `intent`, `tools`, `latency_ms`, `property_count`, `warnings`, and `warning_count`. Langfuse traces are attached only when credentials are configured and neither the current turn nor stored session history contains contact details; a privacy-check database failure suppresses the trace.

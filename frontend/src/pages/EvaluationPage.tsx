@@ -103,6 +103,7 @@ export function EvaluationPage() {
 
   // Evaluator form state
   const [location, setLocation] = useState('التجمع الخامس');
+  const [transactionType, setTransactionType] = useState<'sale' | 'rent'>('sale');
   const [areaSqm, setAreaSqm] = useState('160');
   const [askingPrice, setAskingPrice] = useState('6400000');
   const [propertyType, setPropertyType] = useState('');
@@ -116,8 +117,8 @@ export function EvaluationPage() {
   const [annualInterestPct, setAnnualInterestPct] = useState('0');
 
   const marketStatsQuery = useQuery({
-    queryKey: ['market-stats'],
-    queryFn: () => api.getMarketStats(),
+    queryKey: ['market-stats', transactionType],
+    queryFn: () => api.getMarketStats(transactionType),
     staleTime: 60_000,
     retry: 1,
   });
@@ -134,6 +135,7 @@ export function EvaluationPage() {
       const [evaluation, locationStats] = await Promise.all([
         api.evaluateProperty({
           location: cleanedLocation,
+          transaction_type: transactionType,
           area_sqm: parsedArea,
           asking_price: parsedPrice,
           property_type: cleanedType,
@@ -142,6 +144,7 @@ export function EvaluationPage() {
         api.getLocationPriceStats({
           location: cleanedLocation,
           property_type: cleanedType,
+          transaction_type: transactionType,
         }),
       ]);
 
@@ -167,7 +170,11 @@ export function EvaluationPage() {
 
     const parsedPrice = Number(askingPrice);
     if (!Number.isFinite(parsedPrice) || parsedPrice <= 10000) {
-      setFormError('يجب أن يكون السعر المطلوب أكبر من 10,000 ج.م.');
+      setFormError(
+        transactionType === 'rent'
+          ? 'يجب أن يكون الإيجار الشهري المطلوب أكبر من 10,000 ج.م.'
+          : 'يجب أن يكون السعر المطلوب أكبر من 10,000 ج.م.'
+      );
       return;
     }
 
@@ -237,6 +244,8 @@ export function EvaluationPage() {
   }, [planPrice, downPaymentPct, durationYears, annualInterestPct]);
 
   const marketStats = marketStatsQuery.data;
+  const formatRate = (value: number | null | undefined) =>
+    `${formatPricePerSqm(value)}${transactionType === 'rent' ? ' / شهر' : ''}`;
   const sourceEntries = marketStats ? Object.entries(marketStats.sources) : [];
   const topLocations = marketStats?.top_locations ?? [];
   const maxLocationCount = topLocations.reduce(
@@ -377,7 +386,7 @@ export function EvaluationPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="aqar-card p-4 sm:p-5 space-y-1.5">
                 <span className="text-xs font-medium text-[#78716C]">
-                  إجمالي الوحدات المفهرسة
+                  {transactionType === 'rent' ? 'وحدات الإيجار المفهرسة' : 'وحدات البيع المفهرسة'}
                 </span>
                 <p className="font-display text-2xl font-bold text-[#143F3B] tabular-nums">
                   {formatNumber(marketStats.total_properties)}
@@ -389,10 +398,10 @@ export function EvaluationPage() {
 
               <div className="aqar-card p-4 sm:p-5 space-y-1.5">
                 <span className="text-xs font-medium text-[#78716C]">
-                  وسيط سعر المتر (Median)
+                  {transactionType === 'rent' ? 'وسيط إيجار المتر الشهري' : 'وسيط سعر المتر (Median)'}
                 </span>
                 <p className="font-display text-2xl font-bold text-[#1C1917] tabular-nums">
-                  {formatPricePerSqm(marketStats.median_price_per_sqm)}
+                  {formatRate(marketStats.median_price_per_sqm)}
                 </p>
                 <span className="text-[11px] text-[#57534E] block">
                   المؤشر المرجعي الأكثر دقة للسوق
@@ -401,13 +410,14 @@ export function EvaluationPage() {
 
               <div className="aqar-card p-4 sm:p-5 space-y-1.5">
                 <span className="text-xs font-medium text-[#78716C]">
-                  متوسط سعر المتر (Average)
+                  {transactionType === 'rent' ? 'متوسط إيجار المتر الشهري' : 'متوسط سعر المتر (Average)'}
                 </span>
                 <p className="font-display text-2xl font-bold text-[#B46440] tabular-nums">
-                  {formatPricePerSqm(marketStats.avg_price_per_sqm)}
+                  {formatRate(marketStats.avg_price_per_sqm)}
                 </p>
                 <span className="text-[11px] text-[#57534E] block">
-                  متوسط القيمة الإجمالية: {formatPrice(marketStats.median_price)}
+                  {transactionType === 'rent' ? 'وسيط الإيجار الشهري: ' : 'وسيط القيمة الإجمالية: '}
+                  {formatPrice(marketStats.median_price)}{transactionType === 'rent' ? ' / شهر' : ''}
                 </span>
               </div>
 
@@ -474,7 +484,7 @@ export function EvaluationPage() {
                             <span>
                               الوسيط:{' '}
                               <strong className="text-[#143F3B]">
-                                {formatPricePerSqm(loc.median_price_per_sqm)}
+                                {formatRate(loc.median_price_per_sqm)}
                               </strong>
                             </span>
                             <span className="px-2 py-0.5 rounded-full bg-[#EFECE4] text-[#1C1917] font-semibold">
@@ -521,6 +531,24 @@ export function EvaluationPage() {
           </div>
 
           <div className="space-y-3.5">
+            <div>
+              <label
+                htmlFor="eval-transaction-type"
+                className="block text-xs font-semibold text-[#1C1917] mb-1.5"
+              >
+                نوع المعاملة
+              </label>
+              <select
+                id="eval-transaction-type"
+                value={transactionType}
+                onChange={(e) => setTransactionType(e.target.value as 'sale' | 'rent')}
+                className="aqar-input"
+              >
+                <option value="sale">شراء / بيع</option>
+                <option value="rent">إيجار شهري</option>
+              </select>
+            </div>
+
             <div>
               <label
                 htmlFor="eval-location"
@@ -573,7 +601,7 @@ export function EvaluationPage() {
                   htmlFor="eval-price"
                   className="block text-xs font-semibold text-[#1C1917] mb-1.5"
                 >
-                  السعر المطلوب (ج.م) *
+                  {transactionType === 'rent' ? 'الإيجار الشهري المطلوب (ج.م) *' : 'السعر المطلوب (ج.م) *'}
                 </label>
                 <input
                   id="eval-price"
@@ -704,6 +732,15 @@ export function EvaluationPage() {
                 const verdictMeta = getVerdictMeta(evaluation.verdict);
                 const VerdictIcon = verdictMeta.icon;
                 const dev = evaluation.deviation_percent;
+                const monthly = evaluation.price_period === 'monthly';
+                const formatEvaluationRate = (value: number | null | undefined) =>
+                  `${formatPricePerSqm(value)}${monthly ? ' / شهر' : ''}`;
+                const confidenceLabel = {
+                  insufficient: 'بيانات غير كافية',
+                  low: 'ثقة منخفضة',
+                  moderate: 'ثقة متوسطة',
+                  high: 'عينة جيدة',
+                }[evaluation.sample_confidence ?? 'insufficient'];
                 const devText =
                   dev === null || dev === undefined
                     ? 'غير متاح'
@@ -724,9 +761,19 @@ export function EvaluationPage() {
                           <span className="tabular-nums">
                             عينة المقارنة: {formatNumber(evaluation.comparable_count)} وحدة
                           </span>
+                          <span>•</span>
+                          <span>{confidenceLabel}</span>
+                          {evaluation.latest_data_at && (
+                            <>
+                              <span>•</span>
+                              <span>
+                                أحدث بيانات: {new Date(evaluation.latest_data_at).toLocaleDateString('ar-EG')}
+                              </span>
+                            </>
+                          )}
                         </div>
                         <h3 className="font-display text-lg font-bold text-[#1C1917]">
-                          نتيجة تقييم السعر العادل
+                          {monthly ? 'نتيجة تقييم الإيجار الشهري' : 'نتيجة تقييم سعر البيع'}
                         </h3>
                       </div>
 
@@ -746,36 +793,36 @@ export function EvaluationPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                       <div className="aqar-surface-soft p-3.5 space-y-1">
                         <span className="text-[11px] text-[#78716C] block">
-                          سعر المتر المطلوب
+                          {monthly ? 'الإيجار المطلوب للمتر شهرياً' : 'سعر المتر المطلوب'}
                         </span>
                         <span className="font-display text-base font-bold text-[#1C1917] tabular-nums block">
-                          {formatPricePerSqm(evaluation.asking_price_per_sqm)}
+                          {formatEvaluationRate(evaluation.asking_price_per_sqm)}
                         </span>
                       </div>
 
                       <div className="aqar-surface-soft p-3.5 space-y-1">
                         <span className="text-[11px] text-[#78716C] block">
-                          وسيط سعر المتر بالمنطقة
+                          {monthly ? 'وسيط الإيجار للمتر شهرياً' : 'وسيط سعر المتر بالمنطقة'}
                         </span>
                         <span className="font-display text-base font-bold text-[#143F3B] tabular-nums block">
-                          {formatPricePerSqm(evaluation.market_median_price_per_sqm)}
+                          {formatEvaluationRate(evaluation.market_median_price_per_sqm)}
                         </span>
                       </div>
 
                       <div className="aqar-surface-soft p-3.5 space-y-1">
                         <span className="text-[11px] text-[#78716C] block">
-                          السعر العادل التقديري
+                          {monthly ? 'الإيجار العادل الشهري التقديري' : 'السعر العادل التقديري'}
                         </span>
                         <span className="font-display text-base font-bold text-[#1C1917] tabular-nums block">
                           {evaluation.estimated_fair_price
-                            ? formatPrice(evaluation.estimated_fair_price)
+                            ? `${formatPrice(evaluation.estimated_fair_price)}${monthly ? ' / شهر' : ''}`
                             : 'غير متاح'}
                         </span>
                       </div>
 
                       <div className="aqar-surface-soft p-3.5 space-y-1">
                         <span className="text-[11px] text-[#78716C] block">
-                          نسبة الانحراف عن الوسيط
+                          نسبة الانحراف عن وسيط {monthly ? 'الإيجار الشهري' : 'البيع'}
                         </span>
                         <span
                           dir="ltr"
@@ -798,11 +845,13 @@ export function EvaluationPage() {
                     <div className="p-4 rounded-xl bg-[#F7F5F0] border border-[#E5DFD3] space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="font-display text-xs font-bold text-[#1C1917]">
-                          النطاق السعري للحي (سعر المتر P25 — الوسيط — P75)
+                          {monthly
+                            ? 'نطاق الإيجار الشهري للمتر في الحي (P25 — الوسيط — P75)'
+                            : 'النطاق السعري للحي (سعر المتر P25 — الوسيط — P75)'}
                         </h4>
                         {locationStats && (
                           <span className="text-[11px] text-[#78716C] tabular-nums">
-                            المتوسط: {formatPricePerSqm(locationStats.avg_price_per_sqm)}
+                            المتوسط: {formatEvaluationRate(locationStats.avg_price_per_sqm)}
                           </span>
                         )}
                       </div>
@@ -824,14 +873,14 @@ export function EvaluationPage() {
 
                             {/* Median Marker */}
                             <div
-                              title={`الوسيط: ${formatPricePerSqm(quartileTrack.median)}`}
+                              title={`الوسيط: ${formatEvaluationRate(quartileTrack.median)}`}
                               className="absolute top-1 bottom-1 w-0.5 bg-[#143F3B]"
                               style={{ insetInlineStart: `${quartileTrack.medianPct}%` }}
                             />
 
                             {/* Asking Price Marker */}
                             <div
-                              title={`السعر المطلوب: ${formatPricePerSqm(evaluation.asking_price_per_sqm)}`}
+                              title={`${monthly ? 'الإيجار المطلوب' : 'السعر المطلوب'}: ${formatEvaluationRate(evaluation.asking_price_per_sqm)}`}
                               className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#B46440] border-2 border-white shadow-sm"
                               style={{
                                 insetInlineStart: `${quartileTrack.askingPct}%`,
@@ -846,7 +895,7 @@ export function EvaluationPage() {
                                 الربع الأدنى (P25)
                               </span>
                               <strong className="text-[#1C1917]">
-                                {formatPricePerSqm(quartileTrack.p25)}
+                                {formatEvaluationRate(quartileTrack.p25)}
                               </strong>
                             </div>
                             <div className="rounded-lg bg-[#E9F0EE] border border-[#143F3B]/20 p-2">
@@ -854,7 +903,7 @@ export function EvaluationPage() {
                                 الوسيط (Median)
                               </span>
                               <strong className="text-[#143F3B]">
-                                {formatPricePerSqm(quartileTrack.median)}
+                                {formatEvaluationRate(quartileTrack.median)}
                               </strong>
                             </div>
                             <div className="rounded-lg bg-[#FFFFFF] border border-[#E5DFD3] p-2">
@@ -862,7 +911,7 @@ export function EvaluationPage() {
                                 الربع الأعلى (P75)
                               </span>
                               <strong className="text-[#1C1917]">
-                                {formatPricePerSqm(quartileTrack.p75)}
+                                {formatEvaluationRate(quartileTrack.p75)}
                               </strong>
                             </div>
                           </div>
@@ -870,7 +919,7 @@ export function EvaluationPage() {
                           <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#57534E]">
                             <span className="inline-flex items-center gap-1.5">
                               <span className="w-2.5 h-2.5 rounded-full bg-[#B46440]" />
-                              <span>السعر المطلوب ({formatPricePerSqm(evaluation.asking_price_per_sqm)})</span>
+                              <span>{monthly ? 'الإيجار المطلوب' : 'السعر المطلوب'} ({formatEvaluationRate(evaluation.asking_price_per_sqm)})</span>
                             </span>
                             <span className="inline-flex items-center gap-1.5">
                               <span className="w-3 h-2 rounded-xs bg-[#143F3B]/30 border border-[#143F3B]/40" />
@@ -885,7 +934,7 @@ export function EvaluationPage() {
                       )}
                     </div>
 
-                    {evaluation.estimated_fair_price && (
+                    {evaluation.estimated_fair_price && evaluation.transaction_type === 'sale' && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <span className="text-xs text-[#78716C]">
                           يمكنك تجربة خطة التقسيط لهذا العقار مباشرة في الحاسبة أدناه.

@@ -293,19 +293,42 @@ def test_prod_startup_safety_check(
     db_session_factory: sessionmaker[Session],
 ) -> None:
     monkeypatch.setattr(settings, "ENV", "prod")
-    monkeypatch.setattr(settings, "JWT_SECRET", "dev-only-change-me")
-    with pytest.raises(RuntimeError, match="JWT_SECRET must be overridden in production"):
-        with TestClient(app):
-            pass
+    monkeypatch.setattr(
+        settings,
+        "DATABASE_URL",
+        "postgresql+psycopg://aqar:prod-database-password-0123456789abcdef@localhost:5432/aqar",
+    )
+    for weak_secret in (
+        "dev-only-change-me",
+        "change-me-use-a-long-random-secret",
+        "short-secret",
+        "a" * 64,
+    ):
+        monkeypatch.setattr(settings, "JWT_SECRET", weak_secret)
+        with pytest.raises(RuntimeError, match="JWT_SECRET must be a non-placeholder"):
+            with TestClient(app):
+                pass
 
     monkeypatch.setattr(
         settings,
         "JWT_SECRET",
-        "prod-overridden-secret-key-32bytes-minimum-1234",
+        "prod-strong-secret-0123456789abcdef0123456789abcdef",
     )
     with TestClient(app) as prod_client:
         res = prod_client.get("/api/v1/auth/me")
         assert res.status_code == 401
+
+
+def test_prod_startup_rejects_weak_database_password(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "ENV", "prod")
+    monkeypatch.setattr(settings, "JWT_SECRET", "prod-strong-secret-0123456789abcdef0123456789abcdef")
+    monkeypatch.setattr(settings, "DATABASE_URL", "postgresql+psycopg://aqar:aqar@localhost:5432/aqar")
+
+    with pytest.raises(RuntimeError, match="DATABASE_URL must use a non-placeholder password"):
+        with TestClient(app):
+            pass
 
 
 def test_rate_limit_enforcement_on_auth_login_and_chat(

@@ -22,6 +22,7 @@
 - **Rate Limits (`backend/app/core/redis_client.py`):**
   - Auth endpoints (`/register`, `/login`): `RATE_LIMIT_AUTH_PER_MIN` (default `20` req/min per client IP) → `429 Too Many Requests`
   - Chat endpoints (`/chat`, `/chat/stream`): `RATE_LIMIT_CHAT_PER_MIN` (default `30` req/min per user ID if authenticated, else client IP) → `429 Too Many Requests`
+  - Buyer interest (`/interests`): `RATE_LIMIT_INTEREST_PER_MIN` (default `10` req/min per user ID if authenticated, else client IP) → `429 Too Many Requests`
 
 ---
 
@@ -32,6 +33,8 @@
 |---|---|---|---|
 | `property_id` | `string` | required | Unique listing ID (e.g., `PF-1234`, `NAWY-567`, `gen_pr_0`) |
 | `title` | `string` | required | Listing title |
+| `transaction_type` | `"sale" \| "rent" \| "unknown"` | `"unknown"` | Deal type, independent from the building type |
+| `price_period` | `"one_time" \| "monthly" \| "unknown"` | `"unknown"` | Price cadence; rent figures are EGP/month |
 | `property_type` | `string \| null` | `null` | e.g., `Apartment`, `Villa`, `Townhouse`, `Duplex`, `Chalet`, `Studio` |
 | `location` | `string \| null` | `null` | District / compound / governorate |
 | `price` | `number \| null` | `null` | Price in EGP |
@@ -55,6 +58,7 @@
 ```json
 {
   "query": "3 bedroom apartment in New Cairo",
+  "transaction_type": "sale",
   "min_price": 3000000,
   "max_price": 8000000,
   "min_bedrooms": 3,
@@ -68,6 +72,7 @@
 ```
 Validation rules:
 - `query`: `min_length=2`, `max_length=500`
+- `transaction_type`: optional `sale` or `rent` filter
 - `min_price`, `max_price`, `min_area`: `>= 0` (`max_price >= min_price` enforced when both set)
 - `min_bedrooms`: `0..50`
 - `location_keyword`: `max_length=120`
@@ -79,12 +84,14 @@ Validation rules:
 ```json
 {
   "message": "شقة 3 غرف في التجمع الخامس تحت 7 مليون",
-  "session_id": "sess_abc12345"
+  "session_id": "sess_abc12345",
+  "session_token": "<64-character-random-hex-secret>"
 }
 ```
 Validation rules:
 - `message`: `min_length=1`, `max_length=1500`
 - `session_id`: regex `^[A-Za-z0-9_-]{6,64}$`
+- `session_token`: 32-byte random hex capability required for guest sessions; authenticated requests are bound to the JWT owner.
 
 ---
 
@@ -186,7 +193,7 @@ class ChatEvent(BaseModel):
   "properties": []
 }
 ```
-- **Caching:** Cached in Redis under `search:v1:<sha256>` for `CACHE_TTL_SECONDS` when `include_live == false`.
+- **Caching:** Cached in Redis under `search:v2:<sha256>` for `CACHE_TTL_SECONDS` when `include_live == false`.
 - **Errors:** `503 Service Unavailable` if retrieval fails.
 
 #### `GET /api/v1/properties/{property_id}`
@@ -203,7 +210,7 @@ class ChatEvent(BaseModel):
 - **Request:** `ChatRequest`
 - **Response (`200 OK`):** `text/event-stream` of `ChatEvent` frames
 - **Persistence:** Creates `chat_sessions` row if missing (attaching `user_id` if authenticated) and saves user + assistant `chat_messages` rows.
-- **Errors:** `403 Forbidden` if an authenticated/anonymous caller attempts to write into a session owned by another user; `429 Too Many Requests` on rate limit.
+- **Errors:** `403 Forbidden` if the caller does not own the session or provide its guest capability; `429 Too Many Requests` on rate limit.
 
 #### `POST /api/v1/chat`
 - **Auth:** Optional (`get_optional_user`, rate-limited by `RATE_LIMIT_CHAT_PER_MIN`)
@@ -233,8 +240,8 @@ class ChatEvent(BaseModel):
 #### `DELETE /api/v1/sessions/{session_id}`
 - **Alias:** `DELETE /api/v1/chat/sessions/{session_id}` (`include_in_schema=False`)
 - **Auth:** Bearer required (must own session)
-- **Response (`204 No Content`)**
-- **Errors:** `404 Not Found` if missing or owned by another user.
+- **Response (`204 No Content`):** Removes relational messages and LangGraph checkpoints.
+- **Errors:** `404 Not Found` if missing or owned by another user; `503 Service Unavailable` if checkpoint cleanup fails.
 
 ---
 
@@ -294,19 +301,20 @@ Stores non-binding viewing & sales callback inquiries in PostgreSQL (`interests`
 
 #### `GET /api/v1/stats`
 - **Auth:** None
+- **Query Params:** `transaction_type` (`sale` or `rent`, default `sale`); sale amounts are one-time EGP and rent amounts are monthly EGP.
 - **Response (`200 OK`):** `MarketStatsOut`
-  - Fields: `total_properties`, `avg_price`, `median_price`, `avg_price_per_sqm`, `median_price_per_sqm`, `sources` (`dict[str, int]`), `property_types` (`dict[str, int]`), `top_locations` (`LocationStatsSummary[]`, top 10 districts).
-- **Caching:** Cached in Redis (`stats:market:v1`, `CACHE_TTL_SECONDS`).
+  - Fields include transaction type, price cadence, latest source timestamp, sample confidence, `total_properties`, price summaries, sources, property types, and top locations.
+- **Caching:** Cached per transaction type in Redis (`stats:market:v2:<sale|rent>`, `CACHE_TTL_SECONDS`).
 
 #### `GET /api/v1/stats/price`
 - **Auth:** None
-- **Query Params:** `location` (required, `2..120` chars, expanded via bilingual aliases), `property_type` (optional, max `80` chars)
+- **Query Params:** `location` (required, `2..120` chars, expanded via bilingual aliases), `property_type` (optional, max `80` chars), `transaction_type` (`sale` or `rent`, default `sale`)
 - **Response (`200 OK`):** `LocationPriceStatsOut`
-  - Fields: `location`, `property_type`, `count`, `min_price`, `max_price`, `avg_price`, `median_price`, `min_price_per_sqm`, `max_price_per_sqm`, `avg_price_per_sqm`, `median_price_per_sqm`, `p25_price_per_sqm`, `p75_price_per_sqm`.
+  - Fields include transaction type, price cadence, latest source timestamp, sample confidence, `count`, price summaries, and per-square-metre quantiles.
 
 #### `POST /api/v1/stats/evaluate`
 - **Auth:** None
-- **Request:** `EvaluatePropertyRequest` (`location: 2..120`, `area_sqm: > 10 and <= 50000`, `asking_price: > 10000`, optional `property_type`, optional `bedrooms: 0..50`)
+- **Request:** `EvaluatePropertyRequest` (`location: 2..120`, `area_sqm: > 10 and <= 50000`, `asking_price: > 10000`, `transaction_type: sale|rent` (default `sale`), optional `property_type`, optional `bedrooms: 0..50`)
 - **Response (`200 OK`):** `EvaluatePropertyOut`
   - Evaluates asking price/m² against district `median_price_per_sqm` (or `avg_price_per_sqm` fallback):
     - `verdict`: `"below_market"` (`deviation_percent <= -10.0`), `"above_market"` (`>= +10.0`), `"fair"` (within `±10%`), or `"insufficient_data"` (`comparable_count == 0`).

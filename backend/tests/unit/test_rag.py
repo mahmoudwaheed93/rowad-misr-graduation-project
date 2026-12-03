@@ -33,6 +33,8 @@ def _make_sample_properties() -> list[Property]:
         Property(
             property_id="NC-1",
             title="New Cairo Apartment 1",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Apartment",
             location="Fifth Settlement, New Cairo",
             price=4_000_000.0,
@@ -46,6 +48,8 @@ def _make_sample_properties() -> list[Property]:
         Property(
             property_id="NC-2",
             title="شقة بالتجمع الخامس",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Apartment",
             location="التجمع الخامس",
             price=6_000_000.0,
@@ -59,6 +63,8 @@ def _make_sample_properties() -> list[Property]:
         Property(
             property_id="NC-3",
             title="Large Apartment New Cairo",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Apartment",
             location="New Cairo",
             price=8_000_000.0,
@@ -72,6 +78,8 @@ def _make_sample_properties() -> list[Property]:
         Property(
             property_id="NC-V1",
             title="Corner Villa New Cairo",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Villa",
             location="New Cairo",
             price=18_000_000.0,
@@ -85,6 +93,8 @@ def _make_sample_properties() -> list[Property]:
         Property(
             property_id="SZ-1",
             title="Sheikh Zayed Villa",
+            transaction_type="sale",
+            price_period="one_time",
             property_type="Villa",
             location="الشيخ زايد",
             price=15_000_000.0,
@@ -109,10 +119,23 @@ def test_build_qdrant_filter_empty_and_strict_ranges_and_aliases() -> None:
         location_keyword="التجمع الخامس",
         property_type="Apartment",
         sources=["Property Finder", "Nawy"],
+        transaction_type="rent",
     )
     assert flt is not None
     must = list(flt.must or [])
-    assert len(must) == 6
+    assert len(must) == 8
+    assert any(
+        isinstance(item, rest.FieldCondition)
+        and item.key == "metadata.transaction_type"
+        and item.match == rest.MatchValue(value="rent")
+        for item in must
+    )
+    assert any(
+        isinstance(item, rest.FieldCondition)
+        and item.key == "metadata.price_period"
+        and item.match == rest.MatchValue(value="monthly")
+        for item in must
+    )
 
     field_conditions = [c for c in must if isinstance(c, rest.FieldCondition)]
     by_key = {c.key: c for c in field_conditions}
@@ -327,6 +350,33 @@ def test_retrieve_properties_uses_rerank_pool_when_enabled(monkeypatch: pytest.M
     assert [d.metadata["property_id"] for d in out] == ["B", "A"]
 
 
+def test_retrieve_properties_overfetches_until_it_has_unique_listings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chunks = [
+        Document(page_content="A first chunk", metadata={"property_id": "A", "title": "A"}),
+        Document(page_content="A second chunk", metadata={"property_id": "A", "title": "A"}),
+        Document(page_content="B first chunk", metadata={"property_id": "B", "title": "B"}),
+        Document(page_content="C first chunk", metadata={"property_id": "C", "title": "C"}),
+    ]
+    requested: list[int] = []
+
+    class Store:
+        def similarity_search_with_score(
+            self, query: str, k: int = 6, filter: rest.Filter | None = None
+        ) -> list[tuple[Document, float]]:
+            requested.append(k)
+            return [(doc, 1.0) for doc in chunks[:k]]
+
+    monkeypatch.setattr(settings, "RERANK_ENABLED", False)
+    monkeypatch.setattr(retrieval_mod, "get_vector_store", lambda: Store())
+
+    results = retrieve_properties("apartment", k=3)
+
+    assert requested == [3, 6]
+    assert [doc.metadata["property_id"] for doc in results] == ["A", "B", "C"]
+
+
 def test_get_property_qdrant_and_json_fallback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -409,15 +459,34 @@ def test_get_market_stats_and_location_price_stats_and_evaluate_property(
     assert no_data_eval.comparables == []
 
     sample = _make_sample_properties()
+    sample.append(
+        Property(
+            property_id="NC-R1",
+            title="Monthly rental apartment",
+            transaction_type="rent",
+            price_period="monthly",
+            property_type="Apartment",
+            location="New Cairo",
+            price=100_000.0,
+            area_sqm=100.0,
+            price_per_sqm=1_000.0,
+        )
+    )
     monkeypatch.setattr(retrieval_mod, "_load_all_indexed_properties", lambda limit=5000: sample)
 
     market = get_market_stats()
     assert market.total_properties == 5
+    assert market.transaction_type == "sale"
     assert market.median_price == 8_000_000.0
     assert market.avg_price == 10_200_000.0
     assert market.sources == {"Property Finder": 2, "Nawy": 2, "Aqarmap": 1}
     assert market.property_types == {"Apartment": 3, "Villa": 2}
     assert len(market.top_locations) >= 1
+
+    rent_market = get_market_stats(transaction_type="rent")
+    assert rent_market.total_properties == 1
+    assert rent_market.median_price == 100_000.0
+    assert rent_market.price_period == "monthly"
 
     # Bilingual alias expansion: New Cairo matches Fifth Settlement + التجمع الخامس + New Cairo
     nc_apts = get_location_price_stats("التجمع الخامس", property_type="Apartment")
@@ -433,6 +502,24 @@ def test_get_market_stats_and_location_price_stats_and_evaluate_property(
     zayed_villas = get_location_price_stats("Sheikh Zayed", property_type="Villa")
     assert zayed_villas.count == 1
     assert zayed_villas.median_price_per_sqm == 50_000.0
+
+    rent_stats = get_location_price_stats("New Cairo", transaction_type="rent")
+    assert rent_stats.count == 1
+    assert rent_stats.median_price_per_sqm == 1_000.0
+    assert rent_stats.price_period == "monthly"
+
+    rent_evaluation = evaluate_property(
+        EvaluatePropertyRequest(
+            location="New Cairo",
+            transaction_type="rent",
+            area_sqm=100.0,
+            asking_price=100_000.0,
+            property_type="Apartment",
+        )
+    )
+    assert rent_evaluation.transaction_type == "rent"
+    assert rent_evaluation.sample_confidence == "low"
+    assert rent_evaluation.estimated_fair_price == 100_000.0
 
     # Fair (+2.5%), Below Market (-15%), Above Market (+20%)
     fair = evaluate_property(
@@ -527,3 +614,27 @@ def test_deterministic_uuid5_indexing_and_batching(
     assert lifecycle_events == ["ensure", "recreate"]
     flat_ids_second = [pid for batch in recorded_batches for pid in batch]
     assert flat_ids_second == flat_ids_first
+
+
+def test_partial_qdrant_scroll_does_not_return_incomplete_market_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class PartialScrollClient:
+        calls = 0
+
+        def scroll(self, **_kwargs: Any) -> tuple[list[Any], Any]:
+            self.calls += 1
+            if self.calls == 1:
+                return ([SimpleNamespace(payload={"metadata": {"property_id": "partial-1"}})], "next")
+            raise ConnectionError("Qdrant scroll interrupted")
+
+    monkeypatch.setattr(retrieval_mod, "get_qdrant_client", PartialScrollClient)
+    monkeypatch.setattr(
+        retrieval_mod,
+        "_extract_point_property",
+        lambda _payload: Property(property_id="partial-1", title="Partial listing"),
+    )
+    monkeypatch.setattr(retrieval_mod, "_load_properties_from_json", lambda limit=None: [])
+
+    with pytest.raises(RuntimeError, match="full listing corpus could not be read"):
+        retrieval_mod._read_all_indexed_properties()

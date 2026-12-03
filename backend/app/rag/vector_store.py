@@ -25,6 +25,8 @@ _PAYLOAD_INDEXES: tuple[tuple[str, rest.PayloadSchemaType], ...] = (
     ("metadata.property_id", rest.PayloadSchemaType.KEYWORD),
     ("metadata.location", rest.PayloadSchemaType.TEXT),
     ("metadata.source", rest.PayloadSchemaType.KEYWORD),
+    ("metadata.transaction_type", rest.PayloadSchemaType.KEYWORD),
+    ("metadata.price_period", rest.PayloadSchemaType.KEYWORD),
 )
 
 

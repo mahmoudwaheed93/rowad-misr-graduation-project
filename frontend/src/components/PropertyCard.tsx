@@ -242,6 +242,11 @@ export function PropertyCard({ property, onOpen, onFavoriteRemoved }: PropertyCa
             <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[#E9F0EE] text-[#143F3B] border border-[#143F3B]/15">
               {property.property_type || 'عقار'}
             </span>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[#F7ECE6] text-[#995232] border border-[#B46440]/20">
+              {property.transaction_type === 'rent'
+                ? property.price_period === 'monthly' ? 'إيجار شهري' : 'إيجار (الفترة غير محددة)'
+                : property.transaction_type === 'sale' ? 'للبيع' : 'نوع المعاملة غير محدد'}
+            </span>
             <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-[#EFECE4] text-[#57534E] border border-[#E5DFD3] truncate max-w-[140px]">
               {property.source || 'مصدر مفهرس'}
             </span>
@@ -351,11 +356,11 @@ export function PropertyCard({ property, onOpen, onFavoriteRemoved }: PropertyCa
         {/* Price & Price per sqm */}
         <div className="bg-[#F7F5F0] border border-[#E5DFD3] rounded-xl px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
           <span className="tabular-nums font-display font-bold text-lg sm:text-xl text-[#143F3B]">
-            {formatPrice(property.price)}
+            {formatPrice(property.price)}{property.price_period === 'monthly' ? ' / شهر' : ''}
           </span>
           {effectivePpsqm !== null && (
             <span className="tabular-nums inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FFFFFF] text-[#57534E] border border-[#E5DFD3]">
-              {formatPricePerSqm(effectivePpsqm)}
+              {formatPricePerSqm(effectivePpsqm)}{property.price_period === 'monthly' ? ' / شهر' : ''}
             </span>
           )}
         </div>

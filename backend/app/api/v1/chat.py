@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.agent.memory import delete_chat_checkpoint
 from app.agent.service import run_chat, stream_chat
 from app.core.config import settings
 from app.core.deps import get_current_user, get_optional_user
@@ -77,7 +78,14 @@ def chat_turn(
     user_id = str(user.id) if user is not None else None
 
     try:
-        result = run_chat(req.message, req.session_id, user_id=user_id, db=db)
+        chat_kwargs: dict[str, Any] = {"user_id": user_id, "db": db}
+        if req.session_token is not None:
+            chat_kwargs["session_token"] = req.session_token
+        result = run_chat(
+            req.message,
+            req.session_id,
+            **chat_kwargs,
+        )
     except PermissionError as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -115,7 +123,16 @@ def chat_stream(
     user_id = str(user.id) if user is not None else None
 
     try:
-        iterator = iter(stream_chat(req.message, req.session_id, user_id=user_id, db=db))
+        chat_kwargs: dict[str, Any] = {"user_id": user_id, "db": db}
+        if req.session_token is not None:
+            chat_kwargs["session_token"] = req.session_token
+        iterator = iter(
+            stream_chat(
+                req.message,
+                req.session_id,
+                **chat_kwargs,
+            )
+        )
         first_event: ChatEvent | None = None
         initial_error: ChatEvent | None = None
         try:
@@ -238,8 +255,17 @@ def _delete_user_session(
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat session not found")
 
-    db.delete(session)
-    db.commit()
+    try:
+        delete_chat_checkpoint(session.checkpoint_id)
+        db.delete(session)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Failed to delete chat session_id=%s", session_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Chat session could not be fully deleted. Please try again.",
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

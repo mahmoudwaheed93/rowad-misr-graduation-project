@@ -21,6 +21,7 @@ router = APIRouter(tags=["Search"])
 def _search_cache_key(req: SearchRequest) -> str:
     normalized = {
         "query": req.query.strip().lower(),
+        "transaction_type": req.transaction_type,
         "min_price": req.min_price,
         "max_price": req.max_price,
         "min_bedrooms": req.min_bedrooms,
@@ -35,7 +36,7 @@ def _search_cache_key(req: SearchRequest) -> str:
     digest = hashlib.sha256(
         json.dumps(normalized, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
-    return f"search:v1:{digest}"
+    return f"search:v2:{digest}"
 
 
 @router.post("/search", response_model=SearchResponse)
@@ -71,6 +72,7 @@ def search_properties(
             location_keyword=req.location_keyword.strip() if req.location_keyword else None,
             property_type=req.property_type.strip() if req.property_type else None,
             sources=req.sources,
+            transaction_type=req.transaction_type,
         )
         properties = [doc if isinstance(doc, Property) else doc_to_property(doc) for doc in docs]
     except HTTPException:

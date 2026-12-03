@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 import logging
 import statistics
+import threading
+import time
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 from typing import Any
 
 from langchain_core.documents import Document
@@ -25,6 +28,10 @@ from app.schemas.contract import (
 
 logger = logging.getLogger("aqar_ai.retrieval")
 
+_PROPERTY_SNAPSHOT_TTL_SECONDS = 60.0
+_property_snapshot_lock = threading.Lock()
+_property_snapshot: tuple[float, list[Property]] | None = None
+
 
 def build_qdrant_filter(
     min_price: float | None = None,
@@ -34,6 +41,7 @@ def build_qdrant_filter(
     location_keyword: str | None = None,
     property_type: str | None = None,
     sources: list[str] | None = None,
+    transaction_type: str | None = None,
 ) -> rest.Filter | None:
     """Build a strict Qdrant payload filter with bilingual location alias expansion."""
     must_conditions: list[rest.Condition] = []
@@ -101,6 +109,21 @@ def build_qdrant_filter(
                     match=rest.MatchAny(any=clean_sources),
                 )
             )
+
+    if transaction_type in {"sale", "rent"}:
+        period = "monthly" if transaction_type == "rent" else "one_time"
+        must_conditions.append(
+            rest.FieldCondition(
+                key="metadata.transaction_type",
+                match=rest.MatchValue(value=transaction_type),
+            )
+        )
+        must_conditions.append(
+            rest.FieldCondition(
+                key="metadata.price_period",
+                match=rest.MatchValue(value=period),
+            )
+        )
 
     return rest.Filter(must=must_conditions) if must_conditions else None
 
@@ -181,6 +204,7 @@ def retrieve_properties(
     location_keyword: str | None = None,
     property_type: str | None = None,
     sources: list[str] | None = None,
+    transaction_type: str | None = None,
 ) -> list[Document]:
     """Run hybrid retrieval with strict Qdrant filters and optional CrossEncoder reranking."""
     if k <= 0:
@@ -195,15 +219,19 @@ def retrieve_properties(
         location_keyword=location_keyword,
         property_type=property_type,
         sources=sources,
+        transaction_type=transaction_type,
     )
-    pool = k * 4 if settings.RERANK_ENABLED else k
-
     store = get_vector_store()
-    docs_with_scores = _run_similarity_search(store, q, pool=pool, flt=flt)
-    if not docs_with_scores:
-        return []
+    pool = k * 4 if settings.RERANK_ENABLED else k
+    max_pool = min(max(k * 10, pool), 200)
+    deduped: list[Document] = []
+    while True:
+        docs_with_scores = _run_similarity_search(store, q, pool=pool, flt=flt)
+        deduped = _deduplicate_docs(docs_with_scores)
+        if len(deduped) >= k or len(docs_with_scores) < pool or pool >= max_pool:
+            break
+        pool = min(max_pool, pool * 2)
 
-    deduped = _deduplicate_docs(docs_with_scores)
     if settings.RERANK_ENABLED and deduped:
         return rerank(q, deduped, top_k=k)
     return deduped[:k]
@@ -222,6 +250,8 @@ def _payload_to_property(meta: dict[str, Any], page_content: str = "") -> Proper
     return Property(
         property_id=prop_id,
         title=str(meta.get("title") or "Property Listing"),
+        transaction_type=meta.get("transaction_type") or "unknown",
+        price_period=meta.get("price_period") or "unknown",
         property_type=meta.get("property_type") or None,
         location=meta.get("location") or None,
         price=_clean_number(meta.get("price")),
@@ -319,20 +349,21 @@ def get_property(property_id: str) -> Property | None:
     return None
 
 
-def _load_all_indexed_properties(limit: int = 5000) -> list[Property]:
+def _read_all_indexed_properties(limit: int | None = None) -> list[Property]:
     """Load unique indexed properties from Qdrant scroll, or processed JSON if Qdrant is empty/unavailable."""
-    if limit <= 0:
+    if limit is not None and limit <= 0:
         return []
 
     seen: set[str] = set()
     props: list[Property] = []
+    scroll_failed = False
 
     try:
         client = get_qdrant_client()
         offset: Any = None
-        batch_limit = min(500, limit)
+        batch_limit = min(500, limit) if limit is not None else 500
 
-        while len(props) < limit:
+        while limit is None or len(props) < limit:
             points, next_offset = client.scroll(
                 collection_name=settings.QDRANT_COLLECTION,
                 offset=offset,
@@ -351,18 +382,48 @@ def _load_all_indexed_properties(limit: int = 5000) -> list[Property]:
                     continue
                 seen.add(key)
                 props.append(prop)
-                if len(props) >= limit:
+                if limit is not None and len(props) >= limit:
                     break
             if next_offset is None:
                 break
             offset = next_offset
     except Exception as exc:
+        scroll_failed = True
         logger.debug("Qdrant scroll unavailable (%s); checking processed JSON fallback.", exc)
 
-    if props:
+    if props and not scroll_failed:
         return props
 
-    return _load_properties_from_json(limit=limit)
+    json_props = _load_properties_from_json(limit=limit)
+    if json_props:
+        return json_props
+    if scroll_failed and props:
+        raise RuntimeError("Qdrant scroll failed before the full listing corpus could be read")
+    return props
+
+
+def clear_property_snapshot_cache() -> None:
+    """Invalidate the short-lived full-corpus snapshot after a reindex."""
+    global _property_snapshot
+    with _property_snapshot_lock:
+        _property_snapshot = None
+
+
+def _load_all_indexed_properties(limit: int | None = None) -> list[Property]:
+    """Load all unique listings, caching the full-corpus snapshot briefly per process."""
+    global _property_snapshot
+    if limit is not None:
+        return _read_all_indexed_properties(limit=limit)
+
+    now = time.monotonic()
+    with _property_snapshot_lock:
+        if _property_snapshot is not None:
+            loaded_at, props = _property_snapshot
+            if now - loaded_at < _PROPERTY_SNAPSHOT_TTL_SECONDS:
+                return list(props)
+        props = _read_all_indexed_properties()
+        _property_snapshot = (time.monotonic(), list(props))
+        return list(props)
 
 
 def _percentile(sorted_vals: list[float], q: float) -> float | None:
@@ -386,11 +447,41 @@ def _median_or_none(vals: list[float]) -> float | None:
     return round(statistics.median(vals), 2) if vals else None
 
 
-def get_market_stats() -> MarketStatsOut:
-    """Aggregate real market-wide statistics across all indexed property listings."""
-    props = _load_all_indexed_properties()
+def _sample_confidence(count: int) -> str:
+    """Describe the size of a comparable sample without implying statistical certainty."""
+    if count <= 0:
+        return "insufficient"
+    if count < 10:
+        return "low"
+    if count < 30:
+        return "moderate"
+    return "high"
+
+
+def _latest_scraped_at(props: list[Property]) -> datetime | None:
+    """Return the latest source timestamp, treating naive legacy timestamps as UTC."""
+    timestamps = [prop.scraped_at for prop in props if prop.scraped_at is not None]
+    if not timestamps:
+        return None
+    normalized = [
+        value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        for value in timestamps
+    ]
+    return max(normalized)
+
+
+def get_market_stats(transaction_type: str = "sale") -> MarketStatsOut:
+    """Aggregate full-corpus statistics for one transaction type."""
+    if transaction_type not in {"sale", "rent"}:
+        raise ValueError("transaction_type must be 'sale' or 'rent'")
+    price_period = "monthly" if transaction_type == "rent" else "one_time"
+    props = [
+        p
+        for p in _load_all_indexed_properties()
+        if p.transaction_type == transaction_type and p.price_period == price_period
+    ]
     if not props:
-        return MarketStatsOut()
+        return MarketStatsOut(transaction_type=transaction_type, price_period=price_period)
 
     prices = [p.price for p in props if p.price is not None and p.price > 0]
     ppsqm = [p.price_per_sqm for p in props if p.price_per_sqm is not None and p.price_per_sqm > 0]
@@ -431,6 +522,9 @@ def get_market_stats() -> MarketStatsOut:
 
     return MarketStatsOut(
         total_properties=len(props),
+        transaction_type=transaction_type,
+        price_period=price_period,
+        latest_data_at=_latest_scraped_at(props),
         avg_price=_mean_or_none(prices),
         median_price=_median_or_none(prices),
         avg_price_per_sqm=_mean_or_none(ppsqm),
@@ -445,6 +539,7 @@ def _filter_location_properties(
     props: list[Property],
     location: str,
     property_type: str | None = None,
+    transaction_type: str = "sale",
 ) -> list[Property]:
     aliases = {normalize_text(a) for a in expand_location_aliases(location)}
     aliases.discard("")
@@ -458,6 +553,9 @@ def _filter_location_properties(
     matched: list[Property] = []
 
     for prop in props:
+        expected_period = "monthly" if transaction_type == "rent" else "one_time"
+        if prop.transaction_type != transaction_type or prop.price_period != expected_period:
+            continue
         prop_loc_norm = normalize_text(prop.location)
         if not prop_loc_norm:
             continue
@@ -475,12 +573,27 @@ def _filter_location_properties(
 def get_location_price_stats(
     location: str,
     property_type: str | None = None,
+    transaction_type: str = "sale",
 ) -> LocationPriceStatsOut:
     """Compute detailed price and price-per-sqm distribution for a district and its aliases."""
     props = _load_all_indexed_properties()
-    matched = _filter_location_properties(props, location=location, property_type=property_type)
+    if transaction_type not in {"sale", "rent"}:
+        raise ValueError("transaction_type must be 'sale' or 'rent'")
+    price_period = "monthly" if transaction_type == "rent" else "one_time"
+    matched = _filter_location_properties(
+        props,
+        location=location,
+        property_type=property_type,
+        transaction_type=transaction_type,
+    )
     if not matched:
-        return LocationPriceStatsOut(location=location, property_type=property_type, count=0)
+        return LocationPriceStatsOut(
+            location=location,
+            property_type=property_type,
+            transaction_type=transaction_type,
+            price_period=price_period,
+            count=0,
+        )
 
     prices = sorted(p.price for p in matched if p.price is not None and p.price > 0)
     ppsqm = sorted(p.price_per_sqm for p in matched if p.price_per_sqm is not None and p.price_per_sqm > 0)
@@ -488,6 +601,10 @@ def get_location_price_stats(
     return LocationPriceStatsOut(
         location=location,
         property_type=property_type,
+        transaction_type=transaction_type,
+        price_period=price_period,
+        latest_data_at=_latest_scraped_at(matched),
+        sample_confidence=_sample_confidence(len(matched)),
         count=len(matched),
         min_price=round(prices[0], 2) if prices else None,
         max_price=round(prices[-1], 2) if prices else None,
@@ -505,7 +622,11 @@ def get_location_price_stats(
 def evaluate_property(req: EvaluatePropertyRequest) -> EvaluatePropertyOut:
     """Evaluate an asking price against real comparable listings in the target location."""
     asking_ppsqm = round(req.asking_price / req.area_sqm, 2)
-    stats = get_location_price_stats(req.location, req.property_type)
+    stats = get_location_price_stats(
+        req.location,
+        req.property_type,
+        transaction_type=req.transaction_type,
+    )
 
     comparable_count = stats.count
     market_median = stats.median_price_per_sqm
@@ -515,6 +636,10 @@ def evaluate_property(req: EvaluatePropertyRequest) -> EvaluatePropertyOut:
     if comparable_count == 0 or benchmark is None or benchmark <= 0:
         return EvaluatePropertyOut(
             location=req.location,
+            transaction_type=req.transaction_type,
+            price_period="monthly" if req.transaction_type == "rent" else "one_time",
+            latest_data_at=stats.latest_data_at,
+            sample_confidence=stats.sample_confidence,
             area_sqm=req.area_sqm,
             asking_price=req.asking_price,
             asking_price_per_sqm=asking_ppsqm,
@@ -541,6 +666,7 @@ def evaluate_property(req: EvaluatePropertyRequest) -> EvaluatePropertyOut:
         _load_all_indexed_properties(),
         location=req.location,
         property_type=req.property_type,
+        transaction_type=req.transaction_type,
     )
 
     def _comp_rank(prop: Property) -> tuple[int, float, float]:
@@ -556,6 +682,10 @@ def evaluate_property(req: EvaluatePropertyRequest) -> EvaluatePropertyOut:
 
     return EvaluatePropertyOut(
         location=req.location,
+        transaction_type=req.transaction_type,
+        price_period="monthly" if req.transaction_type == "rent" else "one_time",
+        latest_data_at=stats.latest_data_at,
+        sample_confidence=stats.sample_confidence,
         area_sqm=req.area_sqm,
         asking_price=req.asking_price,
         asking_price_per_sqm=asking_ppsqm,
