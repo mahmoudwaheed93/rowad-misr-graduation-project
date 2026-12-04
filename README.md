@@ -24,6 +24,9 @@ It runs on your own server as happily as it runs on an Azure VM.
 [![Redis](https://img.shields.io/badge/Cache-Redis_7-DC382D?style=flat&logo=redis&logoColor=white)](#tech-stack)
 [![Docker](https://img.shields.io/badge/Deploy-Docker_Compose_%2B_Caddy-2496ED?style=flat&logo=docker&logoColor=white)](#deploy-it-your-way)
 [![Evals](https://img.shields.io/badge/Benchmark-45_bilingual_queries-2EA44F?style=flat)](#testing--evaluations)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Hugging_Face_Spaces-FFD21E?style=flat&logo=huggingface&logoColor=black)](https://mahmoudwaheed-aqar-ai.hf.space)
+
+**Live Demo:** [mahmoudwaheed-aqar-ai.hf.space](https://mahmoudwaheed-aqar-ai.hf.space) ([Space Repo](https://huggingface.co/spaces/mahmoudwaheed/aqar-ai))
 
 </div>
 
@@ -73,12 +76,16 @@ written.
 
 ### Screenshots
 
-![The first prototype: multi-source portal with the LangGraph advisor](explore-dark.png)
+#### Semantic Property Search (`/`)
+![Semantic Property Search — bilingual filters and Egyptian residential listings](docs/screenshots/search.png)
 
-![The first prototype: explore properties and the Arabic-first assistant](portal-dark.png)
+#### Conversational AI Advisor (`/chat`)
+![Conversational AI Advisor — Arabic search query with comparison table and retrieved property cards](docs/screenshots/chat.png)
 
-*These two captures come from the earlier single-file prototype (dark theme).
-The current React interface uses the Limestone design system described below.*
+#### Market Analytics & Fair-Value Evaluator (`/evaluate`)
+![Market Analytics & Fair-Value Evaluator — neighborhood price distribution, P25/Median/P75 range, and comparable units](docs/screenshots/evaluate.png)
+
+*Live captures from the deployed Limestone RTL interface at [mahmoudwaheed-aqar-ai.hf.space](https://mahmoudwaheed-aqar-ai.hf.space).*
 
 ## The design
 
