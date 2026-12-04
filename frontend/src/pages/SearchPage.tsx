@@ -29,6 +29,95 @@ const QUICK_DISTRICTS = [
   'الساحل الشمالي',
 ] as const;
 
+function normalizeLocationToken(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ');
+}
+
+const BARE_LOCATION_NAMES = new Set<string>(
+  [
+    ...QUICK_DISTRICTS,
+    'مدينة نصر',
+    'القاهرة الجديدة',
+    'مصر الجديدة',
+    'هليوبوليس',
+    'هيليوبوليس',
+    'المهندسين',
+    'الدقي',
+    'الزمالك',
+    'الرحاب',
+    'الشروق',
+    'حدائق الاهرام',
+    'حدائق اكتوبر',
+    'فيصل',
+    'الهرم',
+    'الجيزة',
+    'الاسكندرية',
+    'شبرا',
+    'المقطم',
+    'العبور',
+    'بدر',
+    'العين السخنة',
+    'الساحل',
+    'الجونة',
+    'الغردقة',
+    'القاهرة',
+    'التجمع',
+    'زايد',
+    'اكتوبر',
+    '6 اكتوبر',
+    'السادس من اكتوبر',
+    'العاصمة الادارية الجديدة',
+    'مستقبل سيتي',
+    'مدينة المستقبل',
+    'nasr city',
+    'new cairo',
+    'fifth settlement',
+    '5th settlement',
+    'heliopolis',
+    'maadi',
+    'zamalek',
+    'dokki',
+    'mohandessin',
+    'mohandiseen',
+    'rehab',
+    'rehab city',
+    'madinaty',
+    'sheikh zayed',
+    'zayed',
+    'october',
+    '6th of october',
+    '6th october',
+    'new administrative capital',
+    'new capital',
+    'north coast',
+    'sahel',
+    'sokhna',
+    'ain sokhna',
+    'hurghada',
+    'el gouna',
+    'gouna',
+    'giza',
+    'alexandria',
+    'alex',
+    'cairo',
+    'mokattam',
+    'obour',
+    'shorouk',
+  ].map(normalizeLocationToken)
+);
+
+function isBareLocationQuery(value: string): boolean {
+  const normalized = normalizeLocationToken(value);
+  return normalized.length > 0 && BARE_LOCATION_NAMES.has(normalized);
+}
+
 const DEFAULT_PROPERTY_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'Apartment', label: 'شقة (Apartment)' },
   { value: 'Villa', label: 'فيلا (Villa)' },
@@ -229,6 +318,7 @@ export function SearchPage() {
   }, [marketStats]);
 
   const buildRequestFromInputs = (overrides?: {
+    query?: string;
     location?: string;
     transactionType?: '' | 'sale' | 'rent';
     propertyType?: string;
@@ -240,7 +330,7 @@ export function SearchPage() {
   }): SearchRequest | null => {
     setFormError(null);
 
-    const trimmedQuery = queryInput.trim();
+    const trimmedQuery = (overrides?.query ?? queryInput).trim();
     if (trimmedQuery.length === 1) {
       setFormError('يرجى إدخال حرفين على الأقل في خانة البحث.');
       return null;
@@ -325,7 +415,16 @@ export function SearchPage() {
   const handleDistrictChipClick = (district: string) => {
     const nextLocation = locationKeyword.trim() === district ? '' : district;
     setLocationKeyword(nextLocation);
-    const req = buildRequestFromInputs({ location: nextLocation });
+    const shouldClearBareLocation = isBareLocationQuery(queryInput);
+    if (shouldClearBareLocation) {
+      setQueryInput('');
+      setFormError(null);
+    }
+    const req = buildRequestFromInputs(
+      shouldClearBareLocation
+        ? { query: '', location: nextLocation }
+        : { location: nextLocation }
+    );
     if (req) {
       applySearchRequest(req);
     }
@@ -516,8 +615,21 @@ export function SearchPage() {
                   if (formError) setFormError(null);
                 }}
                 placeholder="صف ما تبحث عنه، مثل: شقة بإطلالة حديقة أو فيلا قريبة من الخدمات..."
-                className="aqar-input ps-10 py-3 text-sm"
+                className="aqar-input ps-10 pe-10 py-3 text-sm"
               />
+              {queryInput.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQueryInput('');
+                    setFormError(null);
+                  }}
+                  aria-label="مسح البحث"
+                  className="absolute top-1/2 -translate-y-1/2 end-3 p-1 rounded-full text-[#78716C] hover:text-[#1C1917] hover:bg-[#EFECE4] transition-colors"
+                >
+                  <X className="w-4 h-4" strokeWidth={2} />
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2">

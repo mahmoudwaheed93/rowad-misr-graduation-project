@@ -368,4 +368,62 @@ describe('SearchPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'إغلاق النافذة' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('clears bare location query on district chip click while preserving descriptive queries and supports the clear button', async () => {
+    const user = userEvent.setup();
+    const searchSpy = vi.spyOn(api, 'search').mockResolvedValue({
+      query: 'عقارات في مصر',
+      total: 1,
+      cached: false,
+      properties: [makeProperty()],
+    });
+    vi.spyOn(api, 'getMarketStats').mockResolvedValue(makeMarketStats());
+
+    renderSearchPage();
+
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    const queryInput = screen.getByLabelText('نص البحث العقاري');
+    expect(screen.queryByRole('button', { name: 'مسح البحث' })).not.toBeInTheDocument();
+
+    // Clear button clears text and validation error
+    await user.type(queryInput, 'أ');
+    await user.click(screen.getByRole('button', { name: /^بحث$/ }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'مسح البحث' }));
+    expect(queryInput).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'مسح البحث' })).not.toBeInTheDocument();
+
+    // Bare location name is cleared when switching to a district chip
+    await user.type(queryInput, 'مدينة نصر');
+    await user.click(screen.getByRole('button', { name: 'الشيخ زايد' }));
+
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          query: 'عقارات في الشيخ زايد',
+          location_keyword: 'الشيخ زايد',
+        })
+      );
+    });
+    expect(queryInput).toHaveValue('');
+
+    // Descriptive query is preserved when selecting a district chip
+    await user.type(queryInput, 'شقة 3 غرف');
+    await user.click(screen.getByRole('button', { name: 'المعادي' }));
+
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          query: 'شقة 3 غرف',
+          location_keyword: 'المعادي',
+        })
+      );
+    });
+    expect(queryInput).toHaveValue('شقة 3 غرف');
+  });
 });
